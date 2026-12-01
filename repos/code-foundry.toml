@@ -1,0 +1,25 @@
+# The factory itself. Uses the personal profile; only overrides what this repo needs.
+profile = "personal"
+
+[ci]
+trigger = "pr"                # tests.yml runs on pull_request and on master only, not on branch pushes
+local_command = "cd tests && {python} -m unittest"   # used when Actions is blocked by billing
+
+[approval]
+plan_pause_from = "high"      # every medium plan pause was approved (factory-improve); ship gate unchanged
+
+[screenshots]
+# Needs a local Chrome or Edge. {tools} is the branch's checkout, so the before capture (run in origin/<base>)
+# uses the branch's script to render the base's pages.
+paths = ["lib/foundry/static/**", "lib/foundry/dashboard.py", "lib/foundry/approvals.py"]
+command = '{python} "{tools}/bin/factory-screenshots" capture --repo . --out "{out}"'
+
+[risk]
+# Lists replace the default rather than extend it, so the defaults are repeated here.
+# Gate logic, invariants and profiles decide what may merge unreviewed: never very-low.
+high_paths = ["**/migrations/**", "**/*.sql", "**/*auth*/**", "**/*auth*.*",
+              "**/*payment*/**", "**/*payment*.*", "**/*secret*", "**/.github/workflows/**",
+              "lib/foundry/risk.py", "lib/foundry/config.py", "profiles/**", "defaults.toml",
+              "repos/**"]
+medium_paths = ["**/*.csproj", "**/package.json", "**/*.config", "**/Dockerfile", "**/*openapi*", "**/*swagger*",
+                "lib/foundry/**", "bin/**", "sync.sh", "skills/**", "agents/**"]

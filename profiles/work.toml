@@ -1,0 +1,45 @@
+# Work profile. Every run ends in a PR for human review: nothing is auto-approved or merged.
+# config.enforce_invariants() also forces auto_merge off for mode = "pr-review", so no repo file can turn it on.
+# Set project and cloud_id to your own, here or in repos/<repo>.toml.
+
+[source]
+type = "jira"
+label = "code-foundry-run"
+project = "PROJ"
+cloud_id = "your-org.atlassian.net"
+
+[branch]
+# {ticket-key}-{slug}, all lowercase (e.g. proj-123-add-export-button). Starts with the ticket key, so a
+# prepare-commit-msg hook can read the commit prefix from it.
+pattern = "{item}-{slug}"
+lowercase = true
+
+[commit]
+prefix = "hook"               # your git hook adds the ticket key; the builder must not add it too
+style = "short"               # "Move error handling up a layer": no type/scope, no long why in the subject
+blocked_items = []            # items the factory won't run on, e.g. epics your hooks block
+
+[pr]
+body = "keep"                 # keep text other tools put in the PR body; the factory adds its own section below
+
+[feedback]
+reply = "draft"               # replies go to feedback-replies.md for you to post; nothing is posted as you on work PRs
+
+[approval]
+mode = "pr-review"
+plan_pause_from = "high"      # high-risk plans wait for you before any code is written
+
+[ci]
+trigger = "pr"                # checks run on PRs, so open a draft early
+
+[risk]
+# Lists replace the default rather than extend it. Add the paths that are sensitive in your codebase.
+high_paths = ["**/migrations/**", "**/*.sql", "**/*auth*/**", "**/*auth*.*",
+              "**/*payment*/**", "**/*payment*.*", "**/*secret*", "**/.github/workflows/**",
+              "**/*Module.cs", "**/*Registration*.cs", "**/*Container*.cs", "**/*Authoriz*",
+              "**/Web.config"]
+medium_paths = ["**/*.csproj", "**/package.json", "**/packages.config", "**/*.config", "**/Dockerfile",
+                "**/*openapi*", "**/*swagger*", "**/GraphQL/**", "**/*Resolver*.cs", "**/*Controller.cs"]
+
+[roles.planner]
+extra_prompt = "List every touchpoint before planning: DI registration, config values, feature flags and auth checks at every level. Placeholders are blockers."

@@ -1,0 +1,60 @@
+name: tests
+
+on:
+  # Run only when the Python code, or a file the tests or the sync.sh check read, changes.
+  # Keep the two path lists the same.
+  push:
+    branches: [master]
+    paths:
+      - "**.py"
+      - "bin/**" # Python scripts without a .py extension
+      - "lib/**" # includes the HTML, CSS and JS the Python code renders
+      - "**.toml"
+      - "prompts/**"
+      - "skills/**"
+      - "sync.sh"
+      - ".github/workflows/tests.yml"
+  pull_request:
+    paths:
+      - "**.py"
+      - "bin/**"
+      - "lib/**"
+      - "**.toml"
+      - "prompts/**"
+      - "skills/**"
+      - "sync.sh"
+      - ".github/workflows/tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unittest:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.13 is the minimum sync.sh accepts (pathlib full_match); macOS is where it runs day to day.
+        # Temporarily reduced to one combination to cut CI runs. To restore the full matrix:
+        #   os: [ubuntu-latest, macos-latest]
+        #   python: ["3.13", "3.14"]
+        os: [ubuntu-latest]
+        python: ["3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Run tests
+        working-directory: tests
+        run: python -m unittest -v
+
+      - name: Check sync.sh
+        run: bash -n sync.sh && ./sync.sh --dry-run

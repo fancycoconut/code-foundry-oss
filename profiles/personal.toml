@@ -1,0 +1,34 @@
+# Personal projects. Risk-gated: very-low may auto-merge, low opens a PR, medium+ waits for you.
+
+[source]
+type = "github-issues"
+label = "code-foundry-run"
+
+[commit]
+prefix = "none"               # or "self": the builder prefixes "#<issue>"
+style = "short"               # same as work: plain imperative subject, no type/scope
+
+[feedback]
+reply = "post"                # /factory address replies in each thread it handles
+
+[approval]
+mode = "risk"
+auto_merge = true
+auto_merge_max = "very-low"
+
+[ci]
+trigger = "push"
+
+# agent and skills come from defaults.toml; these only pick the model and effort.
+[roles.planner]
+model = "opus"                # Opus 5.5, low effort
+effort = "low"
+
+[roles.builder]
+model = "sonnet"              # Sonnet 5.5; effort keeps the agent frontmatter default
+
+[roles.reviewer]
+model = "sonnet"              # Sonnet 5.5; effort keeps the agent frontmatter default
+
+[roles.fixer]
+model = "sonnet"              # Sonnet 5.5; effort keeps the agent frontmatter default

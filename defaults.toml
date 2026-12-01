@@ -1,0 +1,139 @@
+# Base layer. Precedence: defaults < profiles/<p>.toml < repos/<repo>.toml < <repo>/.factory.toml
+# Globs use pathlib full_match: `**` spans any number of folders (including none), case-insensitive.
+
+[source]
+type = "github-issues"        # adapter in skills/factory-shared/sources/<type>.md
+label = "code-foundry-run"
+
+[branch]
+pattern = "factory/{item}-{slug}"
+
+[workspace]
+# Runs work in ~/.factory/worktrees/<run-id>/<repo-name>, leaving your own checkout untouched.
+# The last folder must be the repo name: git hooks identify protected repos by it.
+mode = "worktree"
+
+[commit]
+prefix = "none"               # hook | self | none — see README "Commit prefixes"
+style = "conventional"        # conventional | short — see skills/factory/stages/build.md step 2
+co_author = true               # add a Co-Authored-By trailer naming the model that wrote the commit
+
+[pr]
+body = "replace"             # replace | keep: keep leaves text other tools wrote in the PR body (see docs/configuration.md)
+
+[feedback]
+reply = "draft"               # post | draft: /factory address posts thread replies, or only writes them for you
+
+[approval]
+mode = "risk"                 # risk | pr-review (pr-review: never auto-approve or merge)
+plan_pause_from = "medium"    # pause after plan at or above this level
+ship_pause_from = "medium"    # pause before opening the PR at or above this level
+auto_merge = false            # only honoured in mode = "risk"
+auto_merge_max = "very-low"
+
+[ci]
+trigger = "push"              # push | pr — pr: open a draft PR early so checks run
+checks = []                   # check names to wait on; empty = all required checks
+max_fix_loops = 5
+# When CI is blocked by billing or a spending limit, verify runs this from the worktree root instead.
+# {python} = the interpreter running the factory. Empty = pause for you, as before. A run checked this way is never auto-merged.
+local_command = ""
+local_timeout_seconds = 900
+
+[screenshots]
+# Off unless both paths and command are set. Before/after PNGs are added to the PR body.
+paths = []                    # globs of UI files (same matching as [risk]), e.g. ["**/*.tsx", "src/ui/**"]
+command = ""                  # run from the root of the checkout being captured; {out} = absolute output dir; must write *.png
+                              # {python} = the factory's interpreter (quoted); {tools} = the run worktree, also for "before"
+timeout_seconds = 300
+
+[followups]
+# Out-of-scope debt the planner, reviewers and fixer report is filed as separate items, never on the run's own ticket.
+# Both labels must differ from source.label, or the factory would pick the new items up as work.
+enabled = true
+findings_label = "code-foundry-findings"      # from plan and verify
+feedback_label = "code-foundry-pr-feedback"   # PR feedback the fixer defers, from address
+max_per_run = 5
+jira_issue_type = "Task"      # Jira only
+
+[build]
+guards = []                   # names from [guards.*]
+test_skill = ""               # skill the builder loads to write tests, e.g. my-test-skill
+
+[observability]
+sinks = ["jsonl", "html"]     # jsonl always written; html renders ~/.factory/dashboard.html
+
+[insights]
+# Factory-wide, read from this file only. Empty means costs are shown only when an agent reports them.
+# Shape, per model name as the usage events record it (fill in your own rate):
+#   prices = { opus = { usd_per_mtok = <rate> }, sonnet = { usd_per_mtok = <rate> } }
+prices = {}
+
+[publish]
+# The Code Foundry Insights artifact that /factory publish writes to. Shared by every machine that syncs this repo;
+# a machine's own ~/.factory/publish.json (factory-publish config --url) wins over it. Empty means not set up yet.
+artifact_url = ""
+
+[risk]
+project_markers = ["*.csproj", "package.json", "pyproject.toml", "go.mod", "Cargo.toml"]
+very_low_paths = ["**/*.md", "docs/**", "**/*.txt", "**/tests/**", "**/test/**",
+                  "**/*Specs.cs", "**/*Tests.cs", "**/*.test.*", "**/*.spec.*", "**/*_test.*"]
+high_paths = ["**/migrations/**", "**/*.sql", "**/*auth*/**", "**/*auth*.*",
+              "**/*payment*/**", "**/*payment*.*", "**/*secret*", "**/.github/workflows/**"]
+medium_paths = ["**/*.csproj", "**/package.json", "**/*.config", "**/Dockerfile", "**/*openapi*", "**/*swagger*"]
+
+[risk.size]
+very_low_max_lines = 50
+low_max_files = 5
+low_max_lines = 150
+medium_max_files = 15
+medium_max_lines = 500
+low_max_projects = 1
+medium_max_projects = 3
+
+[risk.items]
+escalate_types = ["Bug", "Support", "bug"]
+escalate_priorities = ["Critical", "Blocker", "critical", "P0", "P1"]
+
+[roles.planner]
+agent = "foundry-planner"
+skills = ["code-style"]
+extra_prompt = ""
+
+[roles.builder]
+agent = "foundry-builder"
+skills = ["code-style"]
+extra_prompt = ""
+
+[roles.reviewer]
+agent = "foundry-reviewer"
+# Each entry is a review skill run in its own reviewer agent, in parallel, on the diff only.
+skills = ["code-review", "pr-review"]
+code_review_level = "medium"
+max_findings = 10
+
+[roles.qa]
+agent = "qa-review"
+
+[roles.fixer]
+agent = "foundry-fixer"
+skills = ["code-style"]
+
+# Syntax guards over added lines. Enable per repo with build.guards = ["csharp-7.3"].
+[guards."csharp-7.3"]
+files = ["**/*.cs"]
+rules = [
+  { name = "property pattern (C# 8)",          pattern = '\bis\s*\{' },
+  { name = "'is not' pattern (C# 9)",          pattern = '\bis\s+not\b' },
+  { name = "switch expression (C# 8)",         pattern = '[\w\)\]]\s+switch\s*\{' },
+  { name = "null-coalescing assignment (C# 8)", pattern = '\?\?=' },
+  { name = "using declaration (C# 8)",         pattern = '^\s*using\s+(var|[A-Z][\w<>,\.]*)\s+\w+\s*=' },
+  { name = "target-typed new (C# 9)",          pattern = '=\s*new\s*\(\s*\)' },
+  { name = "record type (C# 9)",               pattern = '\brecord\s+(class\s+|struct\s+)?[A-Z]\w*\s*[\(\{:]' },
+  { name = "init accessor (C# 9)",             pattern = '\binit\s*;' },
+  { name = "file-scoped namespace (C# 10)",    pattern = '^\s*namespace\s+[\w\.]+\s*;' },
+  { name = "index from end (C# 8)",            pattern = '\[\s*\^\s*\d' },
+  { name = "range operator (C# 8)",            pattern = '\[\s*\w*\s*\.\.\s*\w*\s*\]' },
+  { name = "nullable reference annotation",    pattern = '#nullable\b' },
+  { name = "static local function (C# 8)",     pattern = '^\s+static\s+(async\s+)?\w[\w<>\[\],]*\s+\w+\s*\([^)]*\)\s*(\{|=>)\s*$' },
+]

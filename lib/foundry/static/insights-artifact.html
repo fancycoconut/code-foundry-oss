@@ -1,0 +1,458 @@
+<title>Code Foundry Insights</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: the local dashboard's single column. Machines, tiles, trends, then the run table. */
+:root{--bg:#f7f7f8;--panel:#fff;--text:#1d1d1f;--muted:#6b6b73;--line:#e3e3e8;--hover:#f2f3f6;
+--vlow:#1f7a4d;--low:#3a7bd5;--medium:#b7791f;--high:#c0392b;--chip:#eef0f3;--focus:#3a7bd5;
+--m1:#3a7bd5;--m2:#8a5cc7;--m3:#1f8a8a;--m4:#c2571a;--warnbg:#fff6e0}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141416;--panel:#1c1c1f;--text:#ececef;--muted:#9a9aa3;
+--line:#2c2c31;--hover:#232327;--vlow:#4cc38a;--low:#6fa3ff;--medium:#f0b44c;--high:#ff6b5e;--chip:#26262b;--focus:#6fa3ff;
+--m1:#6fa3ff;--m2:#b48cf0;--m3:#4fc4c4;--m4:#f08a4b;--warnbg:#2e2614;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141416;--panel:#1c1c1f;--text:#ececef;--muted:#9a9aa3;
+--line:#2c2c31;--hover:#232327;--vlow:#4cc38a;--low:#6fa3ff;--medium:#f0b44c;--high:#ff6b5e;--chip:#26262b;--focus:#6fa3ff;
+--m1:#6fa3ff;--m2:#b48cf0;--m3:#4fc4c4;--m4:#f08a4b;--warnbg:#2e2614;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1200px;margin:0 auto;padding-block:24px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:20px;margin:0}h2{font-size:14px;margin:0 0 10px}
+.sub{color:var(--muted);margin:2px 0 0}
+.notice{background:var(--warnbg);border:1px solid var(--medium);border-radius:8px;padding:8px 12px;font-size:13px}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--chip);padding:1px 5px;border-radius:4px}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.machines{display:flex;gap:10px;flex-wrap:wrap}
+.mc{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.mc small{color:var(--muted);display:block}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.tile:hover{background:var(--hover)}.tile[aria-pressed=true]{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
+.tile.static{cursor:default}.tile.static:hover{background:var(--panel)}
+.tile b{display:block;font-size:22px;font-variant-numeric:tabular-nums}.tile span{color:var(--muted);font-size:12px}
+.tile.attn b{color:var(--medium)}.tile.bad b{color:var(--high)}
+.trends{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+.chart{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.chart h3{font-size:12px;color:var(--muted);font-weight:600;margin:0 0 6px}
+.chart svg{width:100%;height:auto;display:block}
+.chart svg text{fill:var(--muted);font-size:10px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:4px}
+.legend i{display:inline-block;width:10px;height:3px;vertical-align:middle;margin-right:4px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.bar input[type=search],.bar select{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text)}
+.bar input[type=search]{flex:1;min-width:180px}.bar label{color:var(--muted);font-size:13px;display:flex;gap:6px;align-items:center}
+.count{color:var(--muted);font-size:12px;margin-left:auto}
+.wrap{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:900px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+th button{all:unset;cursor:pointer}th button:hover{color:var(--text)}
+th[aria-sort=ascending] button::after{content:" ▲"}th[aria-sort=descending] button::after{content:" ▼"}
+td.num{font-variant-numeric:tabular-nums}
+tr.run{cursor:pointer}tr.run:hover{background:var(--hover)}
+tr.run.paused{box-shadow:inset 3px 0 var(--medium)}tr.run.failed{box-shadow:inset 3px 0 var(--high)}
+tr.run.cleaned{opacity:.7}
+.empty td{color:var(--muted);text-align:center;padding:28px;cursor:default}
+.chip{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
+.flag{display:inline-block;margin:4px 6px 0 0;font-size:12px;color:var(--medium)}
+.mtag{display:inline-flex;gap:5px;align-items:center;font-size:12px;color:var(--muted);white-space:nowrap}
+.s-running,.s-in-review{color:var(--low)}.s-paused,.s-limited{color:var(--medium)}.s-failed{color:var(--high)}.s-done{color:var(--vlow)}.s-abandoned{color:var(--muted)}
+.r-very-low{color:var(--vlow)}.r-low{color:var(--low)}.r-medium{color:var(--medium)}.r-high{color:var(--high)}
+.steps{display:flex;gap:3px;margin-top:5px}.steps i{width:18px;height:4px;border-radius:2px;background:var(--line)}
+.steps i.past{background:var(--vlow)}.steps i.now{background:var(--low)}
+tr.failed .steps i.now{background:var(--high)}tr.paused .steps i.now{background:var(--medium)}
+.muted{color:var(--muted);font-size:12px}
+tr.detail td{background:var(--bg);padding:14px 18px;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 24px}
+.grid section{min-width:0;overflow-wrap:anywhere}.grid h4{margin:0 0 6px;font-size:12px;color:var(--muted)}
+.grid ul,.grid ol{margin:0;padding-left:18px}
+a{color:var(--low)}
+.note{color:var(--muted);font-size:12px;margin:8px 0 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<main>
+  <header>
+    <h1><span aria-hidden="true">🏭 </span>Code Foundry Insights</h1>
+    <p class="sub">Factory runs from each of your machines, as last published with <code>/factory publish</code>. No live status: each machine shows when it last published.</p>
+  </header>
+  <div class="notice" id="notice">Loading runs…</div>
+
+  <section class="machines" id="machines" aria-label="Machines"></section>
+  <section class="tiles" id="tiles" aria-label="Summary"></section>
+
+  <section aria-label="Trends">
+    <h2><span aria-hidden="true">📊 </span>Trends, last 8 weeks</h2>
+    <div class="trends" id="trends"></div>
+  </section>
+
+  <section aria-label="Runs">
+    <div class="bar">
+      <input id="q" type="search" placeholder="Search item, title, repo or branch" aria-label="Search runs">
+      <select id="machine" aria-label="Filter by machine"><option value="">All machines</option></select>
+      <select id="repo" aria-label="Filter by repo"><option value="">All repos</option></select>
+      <label><input id="cleaned" type="checkbox"> Show cleaned runs</label>
+      <span id="count" class="count"></span>
+    </div>
+    <div class="wrap"><table id="runs"><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div>
+    <p class="note">Click a tile to filter, a row for details, a header to sort. Tiles include cleaned runs; the table lists them when Show cleaned runs is ticked.</p>
+  </section>
+</main>
+
+<script>
+"use strict";
+const STAGES = ["intake", "plan", "build", "verify", "ship"];
+const NO_CODE_STAGES = ["intake", "plan", "deliver"];
+const LEVELS = ["very-low", "low", "medium", "high"];
+const PALETTE = ["--m1", "--m2", "--m3", "--m4"];
+const ICON = {"Runs": "📋", "Action": "⚠️", "Waiting": "✋", "Running": "⚙️", "In review": "👀", "Done": "✅", "Failed": "❌",
+  "Limited": "⏳", "Abandoned": "🪦", "Ready to clean": "🧹", "Avg CI loops": "🔁", "Median lead time": "⏱️", "Plan→ship escalations": "📈",
+  "Est. cost": "💲", intake: "📥", plan: "🗺️", build: "🔨", verify: "🔍", ship: "🚀", deliver: "📮", feedback: "💬", done: "🏁",
+  running: "⚙️", "in-review": "👀", paused: "✋", failed: "❌", limited: "⏳", abandoned: "🪦"};
+const KIND = {work: "💼", personal: "🏠"};
+const STATUS_TILES = {all: "", attn: "attn", paused: "paused", running: "running", "in-review": "in-review", done: "done",
+  failed: "failed", limited: "limited", abandoned: "abandoned", clean: "clean"};
+
+const data = {runs: [], machines: []};
+const state = {status: "", machine: "", repo: "", q: "", cleaned: false, sort: null, dir: 1, open: new Set()};
+const $ = (id) => document.getElementById(id);
+
+// Every value from the database is set as text, never as markup.
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null) continue;
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null && k !== "") n.append(k);
+  return n;
+}
+const str = (v) => (v == null ? "" : String(v));
+const list = (v) => (Array.isArray(v) ? v : []);
+const link = (url, text) => (typeof url === "string" && url.startsWith("https://"))
+  ? el("a", {href: url, target: "_blank", rel: "noopener noreferrer", text}) : el("span", {text});
+const withIcon = (label) => el("span", {}, ICON[label] ? el("span", {"aria-hidden": "true", text: ICON[label] + " "}) : null, label);
+const clock = (s) => (s == null || !isFinite(s)) ? "–" : (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : `${Math.floor(s / 60)}m`);
+const secs = (a, b) => { const d = (Date.parse(b) - Date.parse(a)) / 1000; return isFinite(d) ? d : null; };
+const when = (iso) => str(iso).slice(0, 16).replace("T", " ");
+const median = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function ago(iso) {
+  const h = (Date.now() - Date.parse(iso)) / 3600000;
+  if (!isFinite(h)) return "never";
+  return h < 1 ? "just now" : h < 24 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)}d ago`;
+}
+const machineNames = () => [...new Set([...data.machines.map((m) => str(m.machine)), ...data.runs.map((r) => str(r.machine))])].filter(Boolean).sort();
+const color = (m) => `var(${PALETTE[Math.max(0, machineNames().indexOf(m)) % PALETTE.length]})`;
+const metrics = (r) => (r.metrics && typeof r.metrics === "object") ? r.metrics : {};
+// Documents published before unmeasured existed lack the key, which counts as 0.
+const unmeasuredIn = (runs) => runs.reduce((a, r) => a + (Number(metrics(r).unmeasured) || 0), 0);
+// Measured agents but no cost: there's no price for what they used.
+function isUnpriced(r) {
+  const m = metrics(r);
+  return typeof m.cost_usd !== "number" && (Number(m.agents) || 0) > (Number(m.unmeasured) || 0);
+}
+const knownCosts = (runs) => runs.map((r) => metrics(r).cost_usd).filter((x) => typeof x === "number");
+const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+// What a cost total over these runs leaves out, or "" for nothing.
+function costGaps(runs) {
+  const unmeasured = unmeasuredIn(runs), unpriced = runs.filter(isUnpriced).length;
+  return [unmeasured ? `${unmeasured} unmeasured` : "", unpriced ? `${unpriced} unpriced run${unpriced === 1 ? "" : "s"}` : ""]
+    .filter(Boolean).join(", ");
+}
+// A week whose finished runs have no known cost is a gap, not $0.
+function weekCost(runs) {
+  const costs = knownCosts(runs);
+  return runs.length && !costs.length ? null : sum(costs);
+}
+
+// The machine and repo filters. Tiles count all of these, cleaned runs included.
+function scoped() {
+  return data.runs.filter((r) => (!state.machine || r.machine === state.machine) && (!state.repo || r.repo === state.repo));
+}
+// What the table can list: cleaned runs only when asked for.
+function visible() {
+  return scoped().filter((r) => state.cleaned || !r.cleaned);
+}
+
+function renderMachines() {
+  const box = $("machines"); box.replaceChildren();
+  for (const name of machineNames()) {
+    const m = data.machines.find((x) => x.machine === name) || {};
+    const count = data.runs.filter((r) => r.machine === name).length;
+    box.append(el("div", {class: "mc"}, el("span", {class: "dot", style: `background:${color(name)}`}),
+      el("div", {}, el("b", {text: `${KIND[m.kind] || KIND.personal} ${name}`}),
+        el("small", {text: `Published ${ago(m.published_at)} · ${count} run${count === 1 ? "" : "s"}`}))));
+  }
+  fillSelect($("machine"), machineNames(), "All machines");
+  fillSelect($("repo"), [...new Set(data.runs.map((r) => str(r.repo)).filter(Boolean))].sort(), "All repos");
+}
+
+function fillSelect(select, values, all) {
+  const keep = select.value;
+  select.replaceChildren(el("option", {value: "", text: all}), ...values.map((v) => el("option", {value: v, text: v})));
+  select.value = values.includes(keep) ? keep : "";
+}
+
+function matchesTile(r, key) {
+  if (!key) return true;
+  if (key === "attn") return list(r.attention).length > 0;
+  if (key === "paused") return !!r.waiting;
+  if (key === "clean") return !!r.cleanable;
+  return r.status === key;
+}
+
+function renderTiles() {
+  const runs = scoped();
+  const count = (key) => runs.filter((r) => matchesTile(r, key)).length;
+  const real = runs.filter((r) => !r.dry_run);
+  const shipped = runs.filter((r) => !r.no_code && ["ship", "done", "feedback"].includes(r.stage));
+  const rated = real.filter((r) => metrics(r).plan_level && metrics(r).ship_level);
+  const escalated = rated.filter((r) => metrics(r).escalated).length;
+  const lead = median(real.map((r) => metrics(r).lead_time_seconds).filter((x) => typeof x === "number"));
+  const costs = knownCosts(real);
+  const cost = costs.length ? `$${sum(costs).toFixed(2)}` : "–";
+  const unmeasured = unmeasuredIn(real), unpriced = real.filter(isUnpriced).length;
+  const gaps = costGaps(real);
+  const costValue = !gaps ? cost : costs.length ? `${cost} + ${gaps}` : `${cost} (${gaps})`;
+  const costWhy = "Reported or estimated from [insights] prices"
+    + (unmeasured ? `. Unmeasured agents, left out of the cost: ${unmeasured}` : "")
+    + (unpriced ? `. Runs with measured usage but no price, left out of the cost: ${unpriced}` : "");
+  const tiles = [["Runs", "all", ""], ["Action", "attn", "attn"], ["Waiting", "paused", "attn"], ["Running", "running", ""],
+    ["In review", "in-review", ""], ["Done", "done", ""], ["Failed", "failed", "bad"], ["Limited", "limited", "attn"],
+    ["Abandoned", "abandoned", ""], ["Ready to clean", "clean", ""]];
+  const box = $("tiles"); box.replaceChildren();
+  for (const [label, key, warn] of tiles) {
+    const n = key === "all" ? runs.length : count(key);
+    const active = key !== "all" && state.status === key;
+    box.append(el("button", {type: "button", class: `tile ${n && warn ? warn : ""}`, "aria-pressed": String(active),
+      onclick: () => { state.status = key === "all" || active ? "" : key; renderTiles(); renderTable(); }},
+      el("b", {text: String(n)}), withIcon(label)));
+  }
+  const stats = [
+    ["Avg CI loops", shipped.length ? (shipped.reduce((a, r) => a + (Number(r.ci_loops) || 0), 0) / shipped.length).toFixed(1) : "–", ""],
+    ["Median lead time", clock(lead), ""],
+    ["Plan→ship escalations", rated.length ? `${escalated}/${rated.length}` : "–", "Runs rated higher at ship than at plan, of runs rated at both"],
+    ["Est. cost", costValue, costWhy],
+  ];
+  for (const [label, v, why] of stats) box.append(el("div", {class: "tile static", title: why || null}, el("b", {text: v}), withIcon(label)));
+}
+
+// Trends come from finished runs, grouped by the week they finished in.
+function weeks() {
+  const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return Array.from({length: 8}, (_, i) => { const d = new Date(monday); d.setDate(d.getDate() - 7 * (7 - i)); return d; });
+}
+
+function series(machine, starts, pick) {
+  return starts.map((start, i) => {
+    const end = i + 1 < starts.length ? starts[i + 1] : new Date(start.getTime() + 7 * 864e5);
+    const done = data.runs.filter((r) => r.machine === machine && !r.dry_run).filter((r) => {
+      const t = Date.parse(metrics(r).finished_at); return isFinite(t) && t >= start && t < end;
+    });
+    return pick(done);
+  });
+}
+
+const chartedMachines = () => machineNames().filter((m) => !state.machine || m === state.machine);
+
+function lineChart(title, pick, fmt) {
+  const starts = weeks();
+  const names = chartedMachines();
+  const lines = names.map((m) => ({m, values: series(m, starts, pick)}));
+  const all = lines.flatMap((l) => l.values).filter((v) => v != null);
+  const W = 320, H = 140, L = 38, R = 10, T = 8, B = 22;
+  const max = Math.max(1, ...all) * 1.1;
+  const x = (i) => L + i * (W - L - R) / (starts.length - 1), y = (v) => T + (H - T - B) * (1 - v / max);
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", title);
+  const add = (tag, a, text) => { const n = document.createElementNS(ns, tag); for (const k in a) n.setAttribute(k, a[k]); if (text != null) n.textContent = text; svg.append(n); return n; };
+  for (let i = 0; i <= 3; i++) {
+    const v = max * i / 3;
+    add("line", {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1});
+    add("text", {x: L - 4, y: y(v) + 3, "text-anchor": "end"}, fmt(v));
+  }
+  starts.forEach((d, i) => { if (i % 2 === 1) add("text", {x: x(i), y: H - 6, "text-anchor": "middle"}, d.toLocaleDateString(undefined, {month: "short", day: "numeric"})); });
+  for (const {m, values} of lines) {
+    const pts = values.map((v, i) => v == null ? null : `${x(i)},${y(v)}`).filter(Boolean);
+    if (pts.length > 1) add("polyline", {points: pts.join(" "), fill: "none", stroke: color(m), "stroke-width": 2, "stroke-linejoin": "round"});
+    values.forEach((v, i) => { if (v != null) add("circle", {cx: x(i), cy: y(v), r: i === values.length - 1 ? 3.5 : 2, fill: color(m)}); });
+  }
+  if (!all.length) add("text", {x: W / 2, y: H / 2, "text-anchor": "middle"}, "Nothing to chart in these weeks");
+  const legend = el("div", {class: "legend"}, ...names.map((m) => el("span", {}, el("i", {style: `background:${color(m)}`}), m)));
+  return el("div", {class: "chart"}, el("h3", {text: title}), svg, legend);
+}
+
+function renderTrends() {
+  const gaps = costGaps(chartedMachines().flatMap((m) => series(m, weeks(), (rs) => rs)).flat());
+  $("trends").replaceChildren(
+    lineChart("🚀 Runs finished per week", (rs) => rs.length, (v) => v.toFixed(0)),
+    lineChart("⏱️ Median lead time (hours)", (rs) => { const m = median(rs.map((r) => metrics(r).lead_time_seconds).filter((x) => typeof x === "number")); return m == null ? null : m / 3600; }, (v) => v.toFixed(1)),
+    lineChart(`💲 Est. cost per week (USD)${gaps ? ` · left out: ${gaps}` : ""}`, weekCost, (v) => `$${v.toFixed(0)}`));
+}
+
+const COLS = [["Item", "item"], ["Machine", "machine"], ["Repo", "repo"], ["Stage", "stage"], ["Status", "status"],
+  ["Risk", "risk"], ["CI loops", "loops"], ["PR", null], ["Elapsed", "elapsed"]];
+const level = (r) => r.risk_ship || r.risk_plan || "";
+const elapsed = (r) => secs(r.created_at, r.updated_at);
+function urgency(r) {
+  if (r.waiting || r.status === "paused") return 0;
+  if (r.status === "failed" || r.status === "limited") return 1;
+  if (list(r.attention).length) return 2;
+  return {running: 3, "in-review": 4}[r.status] ?? 5;
+}
+function sortValue(r, key) {
+  if (key === "elapsed") return elapsed(r) ?? -1;
+  if (key === "risk") return LEVELS.indexOf(level(r));
+  const stage = r.stage === "deliver" ? "ship" : r.stage;
+  if (key === "stage") return STAGES.indexOf(stage) === -1 ? 9 : STAGES.indexOf(stage);
+  if (key === "loops") return Number(r.ci_loops) || 0;
+  return str(r[key]).toLowerCase();
+}
+
+function renderHead() {
+  $("head").replaceChildren(...COLS.map(([title, key]) => {
+    if (!key) return el("th", {text: title});
+    const th = el("th", {}, el("button", {type: "button", text: title, onclick: () => {
+      state.dir = state.sort === key ? -state.dir : 1; state.sort = key; renderHead(); renderTable(); }}));
+    if (state.sort === key) th.setAttribute("aria-sort", state.dir > 0 ? "ascending" : "descending");
+    return th;
+  }));
+}
+
+function texts(items, tag = "ul") {
+  const xs = list(items);
+  return xs.length ? el(tag, {}, ...xs.map((i) => el("li", {text: str(i)}))) : el("span", {class: "muted", text: "None"});
+}
+function nodes(items, fmt) {
+  const xs = list(items);
+  return xs.length ? el("ul", {}, ...xs.map((i) => el("li", {}, ...fmt(i)))) : el("span", {class: "muted", text: "None"});
+}
+
+function nextStep(r) {
+  const cmds = [];
+  if (r.cleanable) cmds.push("/factory clean");
+  if (r.status === "paused") cmds.push(`/factory resume ${r.run_id} --approve`);
+  else if (r.status === "failed" || r.status === "limited") cmds.push(`/factory resume ${r.run_id}`);
+  else if (r.status === "in-review") cmds.push(`/factory address ${r.run_id}`);
+  else if (r.status === "abandoned") cmds.push(`/factory restart ${r.run_id}`);
+  cmds.push(`/factory status ${r.run_id}`);
+  return el("div", {}, el("div", {class: "muted", text: `On ${r.machine}:`}), ...cmds.map((c) => el("div", {}, el("code", {text: c}))));
+}
+
+function detail(r) {
+  const m = metrics(r);
+  const sec = (title, ...kids) => el("section", {}, el("h4", {text: title}), ...kids);
+  const stageTimes = Object.entries(m.stage_seconds || {}).map(([s, v]) => `${s} ${clock(v)}`).join(" · ");
+  const sections = [
+    sec("🏃 Run", el("div", {}, "Branch ", el("code", {text: str(r.branch) || "–"})),
+      el("div", {class: "muted", text: `Started ${when(r.created_at)} · updated ${when(r.updated_at)}`}),
+      el("div", {class: "muted", text: r.missing_locally ? "No longer on this machine; kept here as history"
+        : r.worktree ? "Worktree still on the machine" : "Worktree removed"})),
+    sec("⚠️ Needs you", list(r.attention).length ? texts(list(r.attention).map((a) => a.label)) : el("span", {class: "muted", text: "Nothing"}), nextStep(r)),
+    r.abandoned ? sec("🪦 Abandoned", el("div", {}, el("b", {text: str(r.abandoned.kind) || "other"}),
+      el("span", {class: "muted", text: ` at ${str(r.abandoned.stage) || "–"} · ${when(r.abandoned.at)}`})),
+      r.abandoned.note ? el("div", {text: str(r.abandoned.note)}) : null) : null,
+    sec("🗺️ Plan", r.plan_summary ? el("div", {text: r.plan_summary}) : null, texts(r.plan_steps, "ol")),
+    sec("📈 Risk reasons", texts(r.risk_reasons)),
+    sec("✔️ Touchpoints", texts(list(r.touchpoints).map((t) => `${t.done ? "✓" : "○"} ${str(t.text)}`))),
+    sec("❓ Not verified", texts(r.unverified)),
+    sec("🤔 QA concerns", texts(r.qa_concerns)),
+    sec("🧩 Placeholders", texts(r.placeholders)),
+    sec(`🔁 CI (${str(r.ci_status) || "n/a"}, ${Number(r.ci_loops) || 0} loops)`,
+      nodes(r.ci_runs, (c) => [el("span", {class: c.result === "success" ? "s-done" : "s-failed", text: str(c.result)}), " ",
+        c.url ? link(c.url, "run") : null, " ", str(c.summary)])),
+    sec(`🔍 Review (${Number(r.findings) || 0} findings, ${list(r.open_findings).length} open)`, texts(r.open_findings)),
+    r.dry_run ? null : sec("💡 Insights", texts([
+      `Lead time: ${m.lead_time_seconds == null ? "not done yet" : clock(m.lead_time_seconds)}`,
+      `Working time: ${stageTimes || "none recorded"}`,
+      `Waiting on gates: ${clock(m.gate_wait_seconds || 0)} (${Number(m.pauses) || 0} pauses)`,
+      `Limited: ${clock(m.limited_seconds || 0)}`,
+      `Plan → ship risk: ${m.plan_level && m.ship_level ? `${m.plan_level} → ${m.ship_level}${m.escalated ? " (escalated)" : ""}` : "not rated"}`,
+      `Agents: ${Number(m.agents) || 0} · ${(Number(m.tokens) || 0).toLocaleString()} tokens · ${Number(m.tool_uses) || 0} tool uses`,
+      `Cost: ${typeof m.cost_usd === "number" ? `$${m.cost_usd.toFixed(2)} (${str(m.cost_basis)})` : "unpriced"}`
+        + (Number(m.unmeasured) > 0 ? ` · ${Number(m.unmeasured)} unmeasured` : "")])),
+    sec(`📝 Follow-ups (${list(r.followups).length})`, nodes(r.followups, (f) => [f.url ? link(f.url, str(f.label)) : str(f.label), " ",
+      el("span", {class: "muted", text: str(f.kind)}), " ", str(f.title)])),
+    sec("💬 Feedback", nodes(r.feedback, (f) => [el("span", {class: "chip", text: str(f.kind)}), " ", el("b", {text: str(f.outcome)}), " ",
+      el("span", {class: "muted", text: `round ${str(f.round)} · ${str(f.where)}`}), " ", f.url ? link(f.url, "thread ↗") : null,
+      el("div", {text: str(f.summary)})])),
+    sec("🕒 Timeline", nodes(r.timeline, (g) => [el("b", {text: str(g.stage)}), " ",
+      el("span", {class: "muted", text: `${str(g.took)} · ${when(g.at)}`}), el("div", {class: "muted", text: list(g.kinds).join(", ")})]),
+      list(r.pauses).length ? el("div", {class: "muted", text: "Pauses: " + list(r.pauses).map((p) => `${str(p.stage)}: ${str(p.why)}`).join("; ")}) : null),
+  ];
+  return el("tr", {class: "detail"}, el("td", {colspan: String(COLS.length)},
+    el("p", {class: "muted", text: `${r.dry_run ? "Dry run · " : ""}Run ${str(r.run_id)} on ${str(r.machine)}`}),
+    el("div", {class: "grid"}, ...sections)));
+}
+
+function renderTable() {
+  const q = state.q.toLowerCase();
+  const matches = (r) => matchesTile(r, state.status)
+    && (!q || [r.item, r.title, r.repo, r.branch, r.stage, r.status].map(str).join(" ").toLowerCase().includes(q));
+  const runs = visible().filter(matches);
+  const hidden = state.cleaned ? 0 : scoped().filter((r) => r.cleaned && matches(r)).length;
+  runs.sort((a, b) => {
+    if (state.sort) { const x = sortValue(a, state.sort), y = sortValue(b, state.sort); return (x > y ? 1 : x < y ? -1 : 0) * state.dir; }
+    return urgency(a) - urgency(b) || str(b.updated_at).localeCompare(str(a.updated_at));
+  });
+  const body = $("body"); body.replaceChildren();
+  if (!runs.length) body.append(el("tr", {class: "empty"}, el("td", {colspan: String(COLS.length),
+    text: data.runs.length ? "No runs match these filters." : "No runs yet. Run /factory publish on a machine to add its runs."})));
+  for (const r of runs) {
+    const key = `${r.machine}--${r.run_id}`;
+    const open = state.open.has(key);
+    const stages = r.no_code ? NO_CODE_STAGES : STAGES;
+    const stageIndex = r.stage === "done" || r.stage === "feedback" ? stages.length : stages.indexOf(r.stage);
+    const steps = el("div", {class: "steps", "aria-hidden": "true"},
+      ...stages.map((s, i) => el("i", {class: i < stageIndex ? "past" : i === stageIndex ? "now" : ""})));
+    const risk = level(r);
+    const flags = list(r.attention).map((a) => el("span", {class: "flag", text: `${ICON[a.key] || "⚠️"} ${str(a.label)}`}));
+    const tr = el("tr", {class: `run ${str(r.status)}${r.cleaned ? " cleaned" : ""}`, tabindex: "0", "aria-expanded": String(open)},
+      el("td", {}, el("b", {text: str(r.item)}), " ", r.source_url ? link(r.source_url, r.source_type === "jira" ? "Jira ↗" : "Issue ↗") : null,
+        r.dry_run ? el("span", {class: "muted", text: " dry run"}) : null,
+        el("div", {class: "muted", text: str(r.title)}), flags.length ? el("div", {}, ...flags) : null),
+      el("td", {}, el("span", {class: "mtag"}, el("span", {class: "dot", style: `background:${color(r.machine)}`}), str(r.machine))),
+      el("td", {text: str(r.repo)}),
+      el("td", {}, withIcon(str(r.stage)), steps),
+      el("td", {class: `s-${str(r.status)}`}, withIcon(str(r.status)), r.cleaned ? el("div", {class: "muted", text: "cleaned"}) : null),
+      el("td", {class: `r-${risk}`, text: risk || "–"}),
+      el("td", {class: "num", text: String(Number(r.ci_loops) || 0)}),
+      el("td", {}, r.pr_url ? link(r.pr_url, `${str(r.pr_state) || "pr"} ↗`) : el("span", {class: "muted", text: "–"})),
+      el("td", {class: "num"}, clock(elapsed(r)), el("div", {class: "muted", text: when(r.updated_at)})));
+    const toggle = (e) => { if (e.target.closest("a")) return; open ? state.open.delete(key) : state.open.add(key); renderTable(); };
+    tr.addEventListener("click", toggle);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(e); } });
+    body.append(tr);
+    if (open) body.append(detail(r));
+  }
+  $("count").textContent = `${runs.length} of ${visible().length} runs${hidden ? ` · ${hidden} cleaned hidden` : ""}`;
+}
+
+function renderAll() { renderMachines(); renderTiles(); renderTrends(); renderHead(); renderTable(); }
+
+function notice(text) { const n = $("notice"); n.textContent = text; n.hidden = !text; }
+
+$("q").addEventListener("input", (e) => { state.q = e.target.value; renderTable(); });
+$("machine").addEventListener("change", (e) => { state.machine = e.target.value; renderTiles(); renderTrends(); renderTable(); });
+$("repo").addEventListener("change", (e) => { state.repo = e.target.value; renderTiles(); renderTable(); });
+$("cleaned").addEventListener("change", (e) => { state.cleaned = e.target.checked; renderTiles(); renderTable(); });
+renderAll();
+
+(async () => {
+  const db = await window.claude?.use?.("db");
+  if (!db) { notice("Sign in to claude.ai with an account this page is shared with to see the runs."); return; }
+  const pending = new Set(["runs", "machines"]);
+  const timer = setTimeout(() => notice("Can't reach the runs yet. What's shown may be out of date."), 10000);
+  const watch = (name) => db.collection(name).onSnapshot((snap) => {
+    data[name] = snap.docs.map((d) => d.data()).filter(Boolean);
+    if (!snap.metadata.fromCache) pending.delete(name);
+    if (!pending.size) { clearTimeout(timer); notice(""); }
+    renderAll();
+  }, (err) => {
+    clearTimeout(timer);
+    notice(err && err.code === "revoked" ? "This page is no longer shared with you." : "Couldn't load the runs. Reload the page to try again.");
+  });
+  watch("runs");
+  watch("machines");
+})();
+</script>

@@ -1,0 +1,27 @@
+# Deliver
+
+The last stage of a no-code run (`plan.no_code`): it posts the approved result as a comment on the source item. It opens no PR, and build, verify and ship don't run. The `factory` skill reads this file; don't run it directly.
+
+Follow `../../factory-shared/conventions.md`; it is binding. If it isn't already loaded in this session, read it, and re-read it if you can't quote the rule you need (for example after the conversation was summarised).
+
+**Nothing is posted or closed without an approval of the exact text**, from the user's own message in this conversation or from the approvals page. This stage always pauses, whatever the risk level or approval mode, and no setting turns that off. Approving the plan doesn't authorise posting.
+
+`<run dir>` is `~/.factory/runs/<run-id>/`.
+
+1. Run `factory-state get <run> stage repo dry_run source delivery` and `factory-config --repo <worktree> source`, then emit `deliver started`. On a resume of a failed run, first set `status` to `"running"`. Load the adapter `../../factory-shared/sources/<source.type>.md`.
+2. **Approved already?** Run `factory-state deliver-body <run> --out <run dir>/comment.md`. It succeeds only when the user approved the current draft and the text still matches the approved hash. It writes the comment to post (the approved text plus a footer naming the run) and prints `{file, text_sha256, close}`. If it succeeds, go to step 4. That covers a resume after a failed delivery: the text hasn't changed, so no new approval is needed. If it fails with `no approval for its current draft`, go to step 3. On any other error, fail the stage.
+3. **Pause.** Run `factory-state deliver-gate <run>`. It records the pause gate with the draft, its `sha256`, `outcome` and `unmet`, and sets `status` to `"paused"` itself, so don't append a gate or set the status. Save `{"decision": "pause", "why": "<gate why>"}` to `<run dir>/gate.json` and emit `gate --data-file <run dir>/gate.json` (never put the draft in an event or a shell string). Show the user:
+   - the whole of `text`, exactly as stored, and say that an agent drafted it from untrusted input;
+   - `outcome`, and every `unmet` item;
+   - for a GitHub issue, what happens to the issue. A `complete` result closes it unless they say not to. A `partial` one leaves it open unless they ask to close it. Other sources are never closed.
+
+   Then offer to approve the text or take an edit, and pause as conventions describe (both ways to continue, and `factory-state wait` in the background). The page lets the user edit the text and untick the close box.
+   - **An edit in the terminal.** Save the user's text, unchanged, to `<run dir>/edit.md` with the Write tool, then run `factory-state deliver-gate <run> --text-file <run dir>/edit.md`. This replaces the pause. Show the stored `text` again and get their approval of it.
+   - **Approval in the terminal.** Follow `../commands/resume.md`. The entry carries the `sha256` of the pause whose text the user saw, and their `close` choice.
+   - **Files are needed after all.** If the user says the item needs a change to the repo, and nothing has been posted: `factory-state set <run> plan.no_code false`, `factory-state set <run> stage '"plan"'`, `factory-state set <run> status '"running"'`, emit `deliver finished --data '{"returned_to": "plan"}'`, then run `plan.md` and give the planner the user's reason. The new plan goes through the normal plan gate.
+4. **Dry run.** If `dry_run` is set, post nothing and close nothing: go to step 6, which logs the `skipped` events.
+5. **Deliver.** Record each action as soon as it's confirmed, so a resume neither repeats the post nor forgets the close.
+   - **Post.** Skip this if `delivery.comment.status` is `"posted"`. Otherwise run the adapter's `posted(id)` check. It uses `factory-state deliver-posted`: a comment counts only if the factory's own authenticated account wrote it and its text is the approved text. The run marker alone proves nothing, because the run id is public. If the check says it isn't there, run the adapter's `deliver(id)` with `<run dir>/comment.md`, unchanged. Then save `{"status":"posted","url":"<comment url>","at":"<now>"}` to `<run dir>/delivery-comment.json`, run `factory-state set <run> delivery.comment --value-file <run dir>/delivery-comment.json` and emit `posted`.
+   - **Close.** Only when step 2 printed `"close": true`: run the adapter's `close(id)`, which does nothing if the item is already closed. Then `factory-state set <run> delivery.close '{"status":"closed","at":"<now>"}'` and emit `closed`.
+   - **Errors.** If reading the comments, posting or closing fails, set `delivery.comment` or `delivery.close` (the one that failed) to `{"status":"failed","at":"<now>"}`, set `status` to `"failed"`, save `{"error": "<short, in your own words>"}` to `<run dir>/failed.json`, emit `failed --data-file <run dir>/failed.json` and stop. A failed read is never "not posted". `/factory resume <run>` runs this stage again.
+6. **Finish.** Run `factory-state deliver-complete <run>`. It refuses unless the approved comment is recorded as posted, and the close too when it was approved (a dry run needs neither, and gets the `skipped` events). It sets `stage` and `status` to `"done"` and lists build, verify and ship as skipped in `unverified`. Emit `deliver finished`. If this isn't a dry run, run `factory-insights <run> --freeze`. Then run `factory-dashboard`, and report the comment link, whether the issue was closed, any `unmet` items, and that build, verify and ship were skipped.

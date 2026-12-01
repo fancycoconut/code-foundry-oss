@@ -1,0 +1,27 @@
+# Optional starter CI for a personal repo that has none. Copy it to .github/workflows/ yourself:
+# code-foundry never adds or edits workflows. Replace the setup and commands for your stack.
+name: build-test
+
+on:
+  push:
+    branches-ignore: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Pick one setup step for your stack, e.g.:
+      # - uses: actions/setup-dotnet@v4
+      #   with: { dotnet-version: "10.0.x" }
+      # - uses: actions/setup-node@v4
+      #   with: { node-version: 22, cache: npm }
+      - name: Build
+        run: echo "replace with your build command" && exit 1
+      - name: Test
+        run: echo "replace with your test command" && exit 1
