@@ -40,6 +40,17 @@ class DecisionStateTests(unittest.TestCase):
         self.assertIsNone(state.pending_gate(run))
         self.assertEqual(state.latest_decision(run)["decision"], "approved")
 
+    def test_a_plan_pause_for_open_questions_after_a_proceed_is_pending(self):
+        rid = paused_run()
+        run = state.load(rid)
+        question_gate = {"stage": "plan", "decision": "pause", "why": "open questions", "level": "medium",
+                         "reasons": ["touches auth"], "open_questions": ["Which order?"]}
+        run["gates"] = [{"stage": "plan", "decision": "proceed", "why": "medium risk", "level": "medium"}, question_gate]
+        state.save(run)
+        run = state.load(rid)
+        self.assertEqual(state.pending_gate(run), question_gate)
+        self.assertEqual(state.gate_questions(run, question_gate), ["Which order?"])
+
     def test_cannot_decide_twice_or_decide_a_running_run(self):
         rid = paused_run()
         state.record_decision(rid, "rejected", by="user", via="ui")

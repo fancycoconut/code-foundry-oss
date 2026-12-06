@@ -105,6 +105,13 @@ class UsageEventTests(unittest.TestCase):
             roles,
         )
 
+    def test_plan_records_a_pause_entry_for_open_questions(self):
+        step = stage_text("plan").split("6. **Decide.**")[1]
+        self.assertIn('"decision":"pause","why":"open questions","level":<level>,"reasons":<reasons>,"open_questions"', step)
+        self.assertIn("If the step 4 gate decision wasn't `pause`", step)
+        self.assertIn("add no entry", step)
+        self.assertIn("as well as that entry, not in place of it", step)
+
 
 class SourceVersionTests(unittest.TestCase):
     def test_version_covers_skills_and_agents(self):
