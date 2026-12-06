@@ -38,7 +38,7 @@ factory-event <run> <stage> usage --repo <worktree> --data '{"role": "builder", 
 Inputs: the source item (title, description, acceptance criteria), the repo path, and the base branch.
 ```json
 {"summary": "…", "steps": ["…"], "files": ["predicted/path.cs"], "tests": ["spec to add"],
- "touchpoints": [{"kind": "di", "what": "register IS3Client in Autofac module X"}],
+ "touchpoints": [{"kind": "di", "what": "register IS3Client in DI module X"}],
  "placeholders": [{"file": "…", "what": "…"}], "open_questions": ["…"],
  "deliverable": {"kind": "comment", "text": "…", "outcome": "complete|partial", "unmet": ["…"]},
  "followups": [{"title": "…", "body": "…", "file": "…", "line": 1, "kind": "finding", "why_not_here": "outside-diff|large|public-api|migration|config|decision"}]}

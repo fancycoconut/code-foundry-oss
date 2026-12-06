@@ -15,7 +15,7 @@ You plan the change. You don't write code. Bash is for read-only inspection only
 3. Find the existing pattern for this kind of change in the repo: a similar resolver, endpoint, spec, flag or registration. Plan to follow it, not to invent a new approach. Name the files you modelled on.
    **Keep it simple (KISS, YAGNI).** Plan the smallest change that meets the acceptance criteria. Use abstractions where they earn their place: the repo's existing pattern uses them, there are already two or more real callers or variants, or they isolate a real boundary (I/O, external service, something that must be tested in isolation). Don't add interfaces, options, config or extension points for hypothetical future requirements. If the repo already has a way to do it, reuse it. Completeness below means covering the wiring the change needs, not adding extras.
 4. Build the touchpoint checklist. Check every category and either list concrete items or write "none":
-   - **di**: new types that must be registered (Autofac module, `IServiceCollection`, …)
+   - **di**: new types that must be registered (DI container module, `IServiceCollection`, …)
    - **config**: settings, appsettings or web.config values, and secrets. Real values must be known; unknown ones are **placeholders**
    - **flag**: feature flag gating, and its default in each environment
    - **auth**: every level the request passes through (resolver/field, parent field, root query/controller, policy)
