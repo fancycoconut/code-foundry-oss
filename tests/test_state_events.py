@@ -342,6 +342,31 @@ class StateTests(unittest.TestCase):
         del run["qa"]
         self.assertIn("<h4>QA concerns</h4><span class=none>None</span>", dashboard.render([run]))
 
+    def feedback_page(self, **item):
+        run = state.new_run("jira", f"PROJ-{uuid.uuid4().hex[:8]}", "/repo")
+        run["feedback"] = {"items": [{"kind": "change", "summary": "s", "reply": "code-foundry: ok", **item}]}
+        return dashboard.render([run])
+
+    def test_dashboard_shows_posted_and_pending_replies_without_copy(self):
+        for status, label in (("posted", "Posted"), ("pending-review", "Pending review")):
+            with self.subTest(status=status):
+                page = self.feedback_page(reply_status=status)
+                self.assertIn(f"<div class=muted>{label}</div><blockquote>code-foundry: ok", page)
+                self.assertNotIn("Copy reply</button>", page)
+
+    def test_dashboard_offers_copy_for_draft_and_legacy_replies(self):
+        for item in ({"reply_status": "draft"}, {}):
+            with self.subTest(item=item):
+                page = self.feedback_page(**item)
+                self.assertIn("<div class=muted>Draft</div>", page)
+                self.assertIn("Copy reply</button>", page)
+        self.assertNotIn("Replies are drafted", page)
+
+    def test_dashboard_shows_unknown_reply_status_without_copy(self):
+        page = self.feedback_page(reply_status="sent<")
+        self.assertIn("<div class=muted>sent&lt;</div><blockquote>code-foundry: ok", page)
+        self.assertNotIn("Copy reply</button>", page)
+
     def test_dashboard_renders_empty(self):
         self.assertIn("No runs yet", dashboard.render([]))
 

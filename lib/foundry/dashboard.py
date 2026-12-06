@@ -233,8 +233,7 @@ def _feedback_html(run: dict) -> str:
     rounds = {}
     for item in items:
         rounds.setdefault(item.get("round") or 1, []).append(item)
-    out = [f"<p class=muted>Replies are {_esc(fb.get('reply') or 'draft')}ed"
-           f"{': copy each one into its thread' if (fb.get('reply') or 'draft') == 'draft' else ''}.</p>"]
+    out = []
     for n in sorted(rounds, reverse=True):
         out.append(f"<h5>Round {_esc(n)}</h5><ul class=fb>")
         for item in rounds[n]:
@@ -242,14 +241,26 @@ def _feedback_html(run: dict) -> str:
             outcome = item.get("outcome") or ""
             commit = f" {item['commit']}" if item.get("commit") else ""
             reply = item.get("reply") or drafted.get(item.get("url") or "")
+            reply_html = _reply_html(reply, item.get("reply_status")) if reply else ""
             out.append(
                 f"<li><span class='chip k-{_esc(item.get('kind'))}'>{_esc(item.get('kind'))}</span> "
                 f"<b>{_esc(outcome)}{_esc(commit)}</b> <span class=muted>{_esc(where)}</span> "
                 + ext_link(item.get("url"), "thread ↗") + f"<div>{_esc(item.get('summary'))}</div>"
-                + (f"<blockquote>{_esc(reply)}</blockquote><button class=copy type=button data-copy='{_esc(reply)}'>"
-                   "Copy reply</button>" if reply else "") + "</li>")
+                + reply_html + "</li>")
         out.append("</ul>")
     return "".join(out)
+
+
+REPLY_LABELS = {"posted": "Posted", "pending-review": "Pending review", "draft": "Draft"}
+
+
+def _reply_html(reply: str, status: str | None) -> str:
+    """The reply with its status label. Only a draft (or a legacy reply without a status) can be copied."""
+    label = REPLY_LABELS.get(status, status) if status else "Draft"
+    html = f"<div class=muted>{_esc(label)}</div><blockquote>{_esc(reply)}</blockquote>"
+    if status not in (None, "", "draft"):
+        return html
+    return html + f"<button class=copy type=button data-copy='{_esc(reply)}'>Copy reply</button>"
 
 
 def _followup_html(item: dict) -> str:

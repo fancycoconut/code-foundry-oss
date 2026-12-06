@@ -41,7 +41,7 @@
   "unverified": [ "…what could not be built, run or checked, and why…" ],
   "screenshots": { "before": ["name.png"], "after": ["name.png"] },   // optional, written by ship when UI files changed and [screenshots] is enabled; event screenshots; failures go to unverified
   "pr": { "url": "…", "number": 123, "state": "draft|open|merged|closed" },   // the PR guard (verify, ship, feedback) can set merged or closed while a stage is running; outside_factory: true when the PR finished before the run shipped it (before ship created or readied it)
-  "feedback": { "rounds": 1, "handled": [ "PRRC_…" ], "items": [ … ], "answers"?: { … } },   // written by the address stage (answers: merged history like plan.answers, never a round's instructions); handled: GraphQL comment or review ids that factory-feedback leaves out (a thread id from an older round drops its whole thread)
+  "feedback": { "rounds": 1, "handled": [ "PRRC_…" ], "items": [ … ], "answers"?: { … } },   // written by the address stage (items[].reply_status is optional: posted|pending-review|draft, for the item's stored reply, and a missing value is a legacy draft; answers: merged history like plan.answers, never a round's instructions); handled: GraphQL comment or review ids that factory-feedback leaves out (a thread id from an older round drops its whole thread)
   // optional, written by `factory-state limit` when a role agent hits a limit
   "limit": { "kind": "usage|budget|rate", "stage": "build", "role": "builder",
              "message": "…first ~300 chars of the error…",
