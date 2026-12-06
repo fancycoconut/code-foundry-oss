@@ -212,8 +212,6 @@ function renderTiles() {
   const costs = knownCosts(real);
   const cost = costs.length ? `$${sum(costs).toFixed(2)}` : "–";
   const unmeasured = unmeasuredIn(real), unpriced = real.filter(isUnpriced).length;
-  const gaps = costGaps(real);
-  const costValue = !gaps ? cost : costs.length ? `${cost} + ${gaps}` : `${cost} (${gaps})`;
   const costWhy = "Reported or estimated from [insights] prices"
     + (unmeasured ? `. Unmeasured agents, left out of the cost: ${unmeasured}` : "")
     + (unpriced ? `. Runs with measured usage but no price, left out of the cost: ${unpriced}` : "");
@@ -232,7 +230,7 @@ function renderTiles() {
     ["Avg CI loops", shipped.length ? (shipped.reduce((a, r) => a + (Number(r.ci_loops) || 0), 0) / shipped.length).toFixed(1) : "–", ""],
     ["Median lead time", clock(lead), ""],
     ["Plan→ship escalations", rated.length ? `${escalated}/${rated.length}` : "–", "Runs rated higher at ship than at plan, of runs rated at both"],
-    ["Est. cost", costValue, costWhy],
+    ["Est. cost", cost, costWhy],
   ];
   for (const [label, v, why] of stats) box.append(el("div", {class: "tile static", title: why || null}, el("b", {text: v}), withIcon(label)));
 }

@@ -510,15 +510,17 @@ class InsightsDashboardTests(unittest.TestCase):
         self.assertIn("<b>$3.00</b>", page)
         self.assertIn("Cost: $3.00 (estimated)", page)
 
-    def test_unmeasured_agents_are_shown_beside_the_cost(self):
+    def test_unmeasured_agents_are_counted_in_the_cost_tile_title(self):
         run = self.done_run()
         events.emit(run["run_id"], "usage", "verify", {"role": "qa"})
         page = dashboard.render([state.load(run["run_id"])])
-        self.assertIn("<b>– (1 unmeasured)</b>", page)
+        self.assertIn("<b>–</b><span><span class=ico aria-hidden=true>💲</span> Est. cost", page)
+        self.assertIn("Unmeasured agents, left out of the cost: 1", page)
         self.assertIn("Cost: unpriced · 1 unmeasured", page)
         events.emit(run["run_id"], "usage", "build", {"role": "builder", "cost_usd": 1.23})
         page = dashboard.render([state.load(run["run_id"])])
-        self.assertIn("<b>$1.23 + 1 unmeasured</b>", page)
+        self.assertIn("<b>$1.23</b><span><span class=ico aria-hidden=true>💲</span> Est. cost", page)
+        self.assertIn("Unmeasured agents, left out of the cost: 1", page)
         self.assertIn("Cost: $1.23 (reported) · 1 unmeasured", page)
 
     def test_unmeasured_is_not_mentioned_when_there_is_none(self):

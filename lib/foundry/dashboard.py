@@ -320,7 +320,6 @@ def _cost_tile(usage: dict) -> tuple[str, str]:
     why = f"Cost basis: {usage['cost_basis']}. Set [insights] prices in defaults.toml to estimate it"
     if not unmeasured:
         return value, why
-    value = f"{value} + {unmeasured} unmeasured" if cost is not None else f"{value} ({unmeasured} unmeasured)"
     return value, f"{why}. Unmeasured agents, left out of the cost: {unmeasured}"
 
 
