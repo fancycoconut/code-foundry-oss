@@ -542,33 +542,69 @@ def dashboard_main(argv=None) -> int:
     print(dashboard.render_to_file(Path(args.out) if args.out else None, limit=0 if args.all else dashboard.DEFAULT_LIMIT))
     return 0
 
+def _publish_status(publish, args) -> dict:
+    return publish.status()
+
+
+def _publish_config(publish, args) -> dict:
+    publish.save_settings(url=args.url, machine=args.machine, kind=args.kind, page_sha=args.page_sha)
+    return publish.status()
+
+
+def _publish_build(publish, args) -> dict:
+    return publish.build()
+
+
+def _json_object(text: str, what: str) -> dict:
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError(f"{what} must be a JSON object")
+    return data
+
+
+def _written_versions(text: str | None) -> list[int]:
+    if not text:
+        raise ValueError("--written needs --versions")
+    results = _json_object(text, "--versions").get("results")
+    if not isinstance(results, list) or not all(isinstance(r, dict) and "version" in r for r in results):
+        raise ValueError('--versions must look like {"results": [{"version": 1}]}')
+    return [r["version"] for r in results]
+
+
+def _publish_record(publish, args) -> dict:
+    source = Path(args.written or args.rebuild)
+    data = _json_object(source.read_text(encoding="utf-8"), str(source))
+    if args.rebuild:
+        return {"record": publish.record_summary(publish.rebuild_record(data))}
+    record = publish.record_written(data, _written_versions(args.versions))
+    return {"record": publish.record_summary(record)}
+
+
 def publish_main(argv=None) -> int:
     from . import publish
     parser = argparse.ArgumentParser(prog="factory-publish",
                                      description="Prepare this machine's runs for the Code Foundry Insights artifact.")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("status", help="machine name, artifact URL and whether the page changed since it was published")
+    status = sub.add_parser("status", help="machine name, artifact URL and whether the page changed since it was published")
+    status.set_defaults(handler=_publish_status)
     conf = sub.add_parser("config", help="save this machine's publish settings in ~/.factory/publish.json")
     conf.add_argument("--url", help="the artifact's claude.ai URL")
     conf.add_argument("--machine", help="this machine's name in the artifact (default: hostname)")
     conf.add_argument("--kind", choices=publish.KINDS, help="shown as 🏠 or 💼 next to the machine")
     conf.add_argument("--page-sha", help="record the page version just published")
-    build = sub.add_parser("build", help="write this machine's documents and the batches that store them")
-    build.add_argument("--remote", help="directory an ArtifactData read of this machine's documents was saved to")
-    build.add_argument("--versions", help='JSON file of {"collection/doc_id": version} from that read')
+    conf.set_defaults(handler=_publish_config)
+    build = sub.add_parser("build", help="write the db_write batches for what changed since the last recorded publish")
+    build.set_defaults(handler=_publish_build)
+    record = sub.add_parser("record", help="save what the database holds in the local publish record")
+    source = record.add_mutually_exclusive_group(required=True)
+    source.add_argument("--written", help="batch file that db_write accepted")
+    source.add_argument("--rebuild", help='JSON file of {"runs": [...], "machines": [...]} ids, versions and times from db_query')
+    record.add_argument("--versions", help="with --written: the JSON db_write returned")
+    record.set_defaults(handler=_publish_record)
     args = parser.parse_args(argv)
     try:
-        if args.command == "status":
-            _print(publish.status())
-        elif args.command == "config":
-            publish.save_settings(url=args.url, machine=args.machine, kind=args.kind, page_sha=args.page_sha)
-            _print(publish.status())
-        else:
-            versions = json.loads(Path(args.versions).read_text(encoding="utf-8")) if args.versions else {}
-            if not isinstance(versions, dict):
-                raise ValueError("--versions must be a JSON object")
-            _print(publish.build(Path(args.remote) if args.remote else None, versions))
-    except (OSError, ValueError, cfg.ConfigError) as error:
+        _print(args.handler(publish, args))
+    except (OSError, ValueError, KeyError, cfg.ConfigError) as error:
         print(f"factory-publish: {error}", file=sys.stderr)
         return 1
     return 0

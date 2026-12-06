@@ -1,16 +1,15 @@
 """Publish this machine's runs to the Code Foundry Insights artifact on claude.ai.
 
-The CLI can't reach claude.ai, so it only prepares files. The /factory publish skill reads what's already in the
-artifact's database, hands the document versions back here, and writes the batches this module plans with the
-ArtifactData tool. Each machine owns its own documents (`runs/<machine>--<run-id>`, `machines/<machine>`), so two
-machines publishing to one artifact never touch each other's data.
+The CLI can't reach claude.ai, so it only prepares files. The /factory publish skill sends the batches this module
+plans with the claude-artifacts `db_write` tool, then hands the returned versions back to the local publish record,
+which the next build compares against. Each machine owns its own documents (`runs/<machine>--<run-id>`,
+`machines/<machine>`), so two machines publishing to one artifact never touch each other's data.
 
 Documents hold plain data, never markup: the page renders them with textContent. Saved PR state only, no live fetch.
 """
 import hashlib
 import json
 import re
-import shutil
 import socket
 from pathlib import Path
 
@@ -20,8 +19,9 @@ from .state import UNRESOLVED_OUTCOMES, all_runs, now_iso, pending_gate, read_ev
 
 SCHEMA = 1
 PAGE = Path(__file__).resolve().parent / "static" / "insights-artifact.html"
-BATCH_WRITES = 50  # ArtifactData batch limit
-BATCH_BYTES = 900_000  # document size per batch, as chunk() measures it; see there for what it assumes
+BATCH_WRITES = 50  # db_write's limit on ops per call
+BATCH_BYTES = 60_000  # the model copies each batch into db_write, so keep what it has to send small
+SIZE_LIMIT = 60_000  # above this total, the skill asks before writing
 TEXT_LIMIT = 2000  # characters per _text() string; doesn't bound a whole run against the 256 KiB document limit
 LIST_LIMIT = 30
 KINDS = ("personal", "work")
@@ -33,6 +33,10 @@ def publish_dir() -> Path:
 
 def settings_path() -> Path:
     return factory_home() / "publish.json"
+
+
+def record_path() -> Path:
+    return publish_dir() / "record.json"
 
 
 def doc_slug(text: str) -> str:
@@ -69,6 +73,84 @@ def artifact_url(settings: dict | None = None, defaults: dict | None = None) -> 
     return settings.get("url") or (defaults.get("publish") or {}).get("artifact_url") or None
 
 
+def load_record() -> dict:
+    """What this machine last wrote to the database. A record left under another machine name doesn't count."""
+    data = _read_json(record_path())
+    return data if isinstance(data, dict) and data.get("machine") == machine_id() else {}
+
+
+def save_record(record: dict) -> dict:
+    record_path().parent.mkdir(parents=True, exist_ok=True)
+    record_path().write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return record
+
+
+def record_summary(record: dict) -> dict | None:
+    """What the drift check compares with the database's machine document."""
+    if not record:
+        return None
+    machine_doc = record["docs"].get(f"machines/{record['machine']}") or {}
+    return {"version": machine_doc.get("version"), "published_at": record.get("published_at"),
+            "docs": len(record["docs"])}
+
+
+def doc_hash(doc: dict) -> str:
+    """`published_at` is left out: it changes on every build."""
+    content = {k: v for k, v in doc.items() if k != "published_at"}
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _record_entry(doc: dict, version: int) -> dict:
+    return {"hash": doc_hash(doc), "version": version, "missing_locally": bool(doc.get("missing_locally"))}
+
+
+def record_written(batch: dict, versions: list[int]) -> dict:
+    """Record a batch db_write accepted. `versions` are the ones it returned, in op order."""
+    ops = batch["ops"]
+    if len(ops) != len(versions):
+        raise ValueError(f"{len(ops)} ops in the batch but {len(versions)} versions")
+    machine = machine_id()
+    record = load_record() or {"machine": machine, "published_at": None, "docs": {}}
+    for op, version in zip(ops, versions):
+        path, data = op["path"], op["data"]
+        if op["op"] == "update":
+            # Only ever the missing_locally mark, so the stored hash still describes the rest of the document.
+            if path in record["docs"]:
+                record["docs"][path].update(version=version, missing_locally=data["missing_locally"])
+            continue
+        if data.get("machine") != machine:
+            continue
+        record["docs"][path] = _record_entry(data, version)
+        if path == f"machines/{machine}":
+            record["published_at"] = data["published_at"]
+    return save_record(record)
+
+
+def rebuild_record(dump: dict, runs: list[dict] | None = None) -> dict:
+    """Replace the record with what the database holds. `dump` is {"runs": [...], "machines": [...]} of small fields
+    only, so the model never re-types a document: `id` and `version`, plus `updated_at` and `missing_locally` for a run
+    and `published_at` for the machine."""
+    machine = machine_id()
+    docs = _run_docs(all_runs() if runs is None else runs, machine)
+    record = {"machine": machine, "published_at": None, "docs": {}}
+    for found in dump.get("runs") or []:
+        if found["id"].startswith(f"{machine}--"):
+            path = f"runs/{found['id']}"
+            record["docs"][path] = _rebuilt_entry(found, docs.get(path))
+    for found in dump.get("machines") or []:
+        if found["id"] == machine:
+            record["docs"][f"machines/{machine}"] = _rebuilt_entry(found, None)
+            record["published_at"] = found.get("published_at")
+    return save_record(record)
+
+
+def _rebuilt_entry(found: dict, local: dict | None) -> dict:
+    """With no hash, the next build re-sends the document, pinned to its version."""
+    missing = bool(found.get("missing_locally"))
+    is_current = bool(local) and not missing and local["updated_at"] == found.get("updated_at")
+    return {"hash": doc_hash(local) if is_current else None, "version": found["version"], "missing_locally": missing}
+
+
 def page_sha() -> str:
     return hashlib.sha256(PAGE.read_bytes()).hexdigest()[:16]
 
@@ -77,7 +159,8 @@ def status() -> dict:
     settings = load_settings()
     sha = page_sha()
     return {"machine": machine_id(settings), "kind": settings.get("kind") or "personal", "url": artifact_url(settings),
-            "page": str(PAGE), "page_sha": sha, "page_changed": settings.get("page_sha") != sha}
+            "page": str(PAGE), "page_sha": sha, "page_changed": settings.get("page_sha") != sha,
+            "record": record_summary(load_record())}
 
 
 def _text(value) -> str:
@@ -198,37 +281,58 @@ def _read_json(path: Path):
         return None
 
 
-def plan_writes(docs: dict[str, dict], remote: dict[str, dict], versions: dict[str, int]) -> tuple[list[dict], int]:
-    """(writes, unchanged). `docs` and `remote` are keyed by "collection/doc_id"; a doc already in the database is
-    pinned to its version, and one that hasn't changed is left out. The machine doc always changes: it carries the
+def _run_docs(runs: list[dict], machine: str) -> dict[str, dict]:
+    prices = insights.load_prices()
+    return {f"runs/{machine}--{doc_slug(run['run_id'])}":
+            {**run_doc(run, read_events(run["run_id"]), machine, prices), "missing_locally": False}
+            for run in runs}
+
+
+def _is_published(doc: dict, entry: dict | None) -> bool:
+    if not entry:
+        return False
+    return entry["hash"] == doc_hash(doc) and entry["missing_locally"] == bool(doc.get("missing_locally"))
+
+
+def _write(op: str, path: str, data: dict, entry: dict | None) -> dict:
+    """One db_write op. A document already in the database is pinned to its version."""
+    write = {"op": op, "path": path, "data": data}
+    return {**write, "ifVersion": entry["version"]} if entry else write
+
+
+def _newly_missing(docs: dict[str, dict], published: dict[str, dict]) -> list[str]:
+    return [path for path, entry in published.items()
+            if path.startswith("runs/") and path not in docs and not entry["missing_locally"]]
+
+
+def plan_writes(docs: dict[str, dict], record: dict) -> tuple[list[dict], int]:
+    """(writes, unchanged). `docs` is keyed by "collection/doc_id". A run the record has but `docs` doesn't is only
+    marked `missing_locally`. The machine doc goes last, and also whenever anything else is written: it carries the
     publish time."""
-    writes, unchanged = [], 0
-    for path, doc in docs.items():
-        if doc == remote.get(path):
+    published = record.get("docs") or {}
+    runs = {path: doc for path, doc in docs.items() if path.startswith("runs/")}
+    changed = {path: doc for path, doc in runs.items() if not _is_published(doc, published.get(path))}
+    writes = [_write("set", path, doc, published.get(path)) for path, doc in changed.items()]
+    writes += [_write("update", path, {"missing_locally": True}, published[path])
+               for path in _newly_missing(docs, published)]
+    unchanged = len(runs) - len(changed)
+    for path in docs.keys() - runs.keys():
+        if not writes and _is_published(docs[path], published.get(path)):
             unchanged += 1
             continue
-        collection, doc_id = path.split("/", 1)
-        write = {"op": "set", "collection": collection, "doc_id": doc_id, "data": doc}
-        if path in remote and path not in versions:
-            raise ValueError(f"{path} is already in the artifact but has no version in --versions")
-        if path in versions:
-            write["if_version"] = versions[path]
-        writes.append(write)
+        writes.append(_write("set", path, docs[path], published.get(path)))
     return writes, unchanged
 
 
-def chunk(writes: list[dict]) -> list[list[dict]]:
-    """Batches of at most BATCH_WRITES writes and about BATCH_BYTES of serialized document content each.
+def _size(write: dict) -> int:
+    return len(json.dumps(write["data"]))
 
-    Size is measured from write["data"]. build() only writes files: each batch entry carries a file_path instead,
-    and the /factory publish skill passes the entries to ArtifactData. The tool's documentation caps the
-    "whole batch body" at 1 MiB and says file_path content "is sent as the document", so documents are counted
-    toward it, as default json.dumps. That is conservative only if the server re-serializes each document no larger;
-    the files build() writes (indent=1, CRLF on Windows) can be larger. Whether the server counts file_path content
-    toward the limit is untested: if it doesn't, this sizing is stricter than needed."""
+
+def chunk(writes: list[dict]) -> list[list[dict]]:
+    """Batches for one db_write call each: at most BATCH_WRITES ops and about BATCH_BYTES of document content."""
     batches, current, size = [], [], 0
     for write in writes:
-        n = len(json.dumps(write["data"]))
+        n = _size(write)
         if current and (len(current) >= BATCH_WRITES or size + n > BATCH_BYTES):
             batches.append(current)
             current, size = [], 0
@@ -237,56 +341,35 @@ def chunk(writes: list[dict]) -> list[list[dict]]:
     return batches + ([current] if current else [])
 
 
-def _remote_docs(remote_dir: Path | None, machine: str) -> dict[str, dict]:
-    """What the database already holds for this machine, from an ArtifactData read saved with out_dir."""
-    found = {}
-    if not remote_dir:
-        return found
-    for collection in ("runs", "machines"):
-        for path in sorted((remote_dir / collection).glob("*.json")):
-            doc = _read_json(path)
-            if isinstance(doc, dict) and doc.get("machine") == machine:
-                found[f"{collection}/{path.stem}"] = doc
-    return found
-
-
-def build(remote_dir: Path | None = None, versions: dict[str, int] | None = None,
-          runs: list[dict] | None = None) -> dict:
-    """Write this machine's documents and the batches that store them. Runs the database has but this machine
-    no longer does are kept, marked `missing_locally`."""
-    settings = load_settings()
-    machine = machine_id(settings)
-    runs = all_runs() if runs is None else runs
-    prices = insights.load_prices()
-    stamp = now_iso()
-    docs = {}
-    for run in runs:
-        docs[f"runs/{machine}--{doc_slug(run['run_id'])}"] = {**run_doc(run, read_events(run["run_id"]), machine, prices),
-                                                             "missing_locally": False}
-    remote = _remote_docs(remote_dir, machine)
-    missing = [path for path in remote if path.startswith("runs/") and path not in docs]
-    for path in missing:
-        if not remote[path].get("missing_locally"):
-            docs[path] = {**remote[path], "missing_locally": True}
-    docs[f"machines/{machine}"] = {"schema": SCHEMA, "machine": machine, "kind": settings.get("kind") or "personal",
-                                   "run_count": len(runs), "published_at": stamp}
-    writes, unchanged = plan_writes(docs, remote, versions or {})
-
+def _write_batches(writes: list[dict]) -> list[str]:
     out = publish_dir()
-    shutil.rmtree(out / "docs", ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("batch-*.json"):
         old.unlink()
-    batch_files = []
+    files = []
     for i, batch in enumerate(chunk(writes), 1):
-        entries = []
-        for write in batch:
-            doc_file = out / "docs" / write["collection"] / f"{write['doc_id']}.json"
-            doc_file.parent.mkdir(parents=True, exist_ok=True)
-            doc_file.write_text(json.dumps(write.pop("data"), indent=1), encoding="utf-8")
-            entries.append({**write, "file_path": str(doc_file)})
         batch_file = out / f"batch-{i:02d}.json"
-        batch_file.write_text(json.dumps({"writes": entries}, indent=1), encoding="utf-8")
-        batch_files.append(str(batch_file))
+        # One op per line, so a whole batch fits in one Read.
+        ops = ",\n".join(map(json.dumps, batch))
+        batch_file.write_text(f'{{"ops": [\n{ops}\n]}}', encoding="utf-8")
+        files.append(str(batch_file))
+    return files
+
+
+def build(record: dict | None = None, runs: list[dict] | None = None) -> dict:
+    """Write the batches that bring the database up to date with this machine's runs. Runs the record has but this
+    machine no longer does are kept, marked `missing_locally`. The record itself only changes once a write is
+    confirmed (record_written)."""
+    settings = load_settings()
+    machine = machine_id(settings)
+    record = load_record() if record is None else record
+    runs = all_runs() if runs is None else runs
+    docs = _run_docs(runs, machine)
+    missing = [path for path in record.get("docs") or {} if path.startswith("runs/") and path not in docs]
+    docs[f"machines/{machine}"] = {"schema": SCHEMA, "machine": machine, "kind": settings.get("kind") or "personal",
+                                   "run_count": len(runs), "published_at": now_iso()}
+    writes, unchanged = plan_writes(docs, record)
+    size = sum(map(_size, writes))
     return {"machine": machine, "runs": len(runs), "writes": len(writes), "unchanged": unchanged,
-            "missing_locally": len(missing),
-            "batches": batch_files}
+            "missing_locally": len(missing), "bytes": size, "over_limit": size > SIZE_LIMIT,
+            "batches": _write_batches(writes)}

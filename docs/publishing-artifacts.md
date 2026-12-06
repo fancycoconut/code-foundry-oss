@@ -6,7 +6,7 @@
 
 - The same tiles, run table and run details as the local dashboard, plus a machine filter and a badge on each row (🏠 personal or 💼 work).
 - **Trends** for the last 8 weeks: runs finished, median lead time and estimated cost per week, with one line per machine.
-- When each machine last published.
+- When each machine last published a change.
 
 It doesn't show live status. PR state, CI and review comments are what the factory last saved when you published. It has no approvals tab and sends no notifications. For those, use `factory-dashboard --serve` on the machine itself.
 
@@ -19,11 +19,22 @@ The page reads from the artifact's database:
 | Documents | Written by | Holds |
 |---|---|---|
 | `runs/<machine>--<run-id>` | that machine | one run: status, stage, risk, CI, PR, plan, timeline, feedback, metrics |
-| `machines/<machine>` | that machine | its name, kind (personal or work), run count and last publish time |
+| `machines/<machine>` | that machine | its name, kind (personal or work), run count and when it last published a change |
 
-Each machine writes only its own documents, so publishing from one never overwrites another. A publish skips runs that haven't changed. A run the machine no longer has is never deleted; it's marked `missing_locally` and kept as history. Runs whose worktree you've cleaned stay too. The tiles and trends always count them. The table leaves them out, saying how many it's hiding, until you tick **Show cleaned runs**.
+Each machine writes only its own documents, so publishing from one never overwrites another. A publish skips runs that haven't changed since the [last recorded publish](#how-publishing-works). A run the machine no longer has is never deleted; it's marked `missing_locally` and kept as history. Runs whose worktree you've cleaned stay too. The tiles and trends always count them. The table leaves them out, saying how many it's hiding, until you tick **Show cleaned runs**.
 
 The database holds up to 25,000 documents, which is far more runs than the factory will make.
+
+## How publishing works
+
+Claude publishes with the `claude-artifacts` MCP tools. This replaces the earlier rule that publish needs the `ArtifactData` tool: the changed documents now pass through the model.
+
+- **Publish record.** `~/.factory/publish/record.json` holds a content hash and version for each document written, plus the machine document's publish time. It's only updated after a write succeeds.
+- **Drift check.** Before writing, Claude reads this machine's document. If there's no record, or the version or publish time differs, it rebuilds the record from the database, and says first that this machine's documents will pass through the model. Only ids, versions and times are saved from what it reads. A run whose `updated_at` still matches is taken as current and isn't sent again; any other document is. So a derived field that changed without `updated_at` (such as whether the worktree was cleaned) stays stale in the database until the run changes again.
+- **Size cap.** Above 60 KB in total, Claude shows the size and asks before writing. Each write call carries at most 50 documents and about 60 KB.
+- **Write access.** Claude checks it with `db_rules_get`, which is refused for anyone but the artifact's editors.
+
+Not yet verified: `db_rules_get` was tested as the owner and with the `view`, `interact` and `admin` test roles, not with a real second Editor account. If a write is refused for permissions, publish stops and says so. The tool only republishes a page for the account that owns it, so an Editor on another account publishes its data and leaves the page to the owner. Republishing the page of a shared artifact follows the tool's documentation but is untested.
 
 ## First publish (the account that owns it)
 
@@ -81,7 +92,8 @@ Ask Claude to delete that machine's documents from the artifact: everything in `
 
 - **"This account isn't a writer"**: the artifact hasn't been shared with this claude.ai account as Editor. Ask the owner (you, on the other account) to share it.
 - **The database read or write fails** ("no such artifact, collection or document"): check the link and that this account has Editor access. If the artifact belongs to another organization, see [A different organization](#a-different-organization).
+- **The `claude-artifacts` tools aren't available**: publish stops without changing anything. See [How publishing works](#how-publishing-works).
 - **No link set**: run `/factory publish --setup`, or set `[publish] artifact_url` in `defaults.toml`.
-- **A machine looks stale**: its card shows when it last published. Run `/factory publish` on it.
-- **A batch was refused because a document changed**: another publish from the same machine ran at the same time. The skill re-reads and tries once more. Run it again if it still fails.
+- **A machine looks stale**: its card shows when it last published a change. Run `/factory publish` on it. If nothing has changed, nothing is written and the time stays as it was.
+- **A batch was refused because a document changed**: another publish from the same machine ran at the same time. The skill rebuilds its record from the database and tries once more. Run it again if it still fails.
 - **"Sign in to claude.ai…" on the page**: you're signed out, or viewing with an account the page isn't shared with.
