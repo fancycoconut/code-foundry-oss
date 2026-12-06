@@ -32,7 +32,8 @@
   "guards": { "violations": [] },
   "ci": { "loops": 2, "runs": [ { "url": "…", "conclusion": "failure", "summary": "…" } ], "status": "passed" },   // status: passed|failed|blocked|local-passed (blocked = CI never started: billing or spending limit; event ci-blocked, pause reason ci/billing. local-passed = blocked, but ci.local_command passed; ci.local = {command, exit, seconds, at, sha}; never auto-merged)
   "review": { "findings": [ { "source": "pr-review", "severity": "important", "file": "…", "line": 1,
-                              "summary": "…", "outcome": "fixed|skipped|open|missed-merge", "commit"?: "<fix sha>" } ] },
+                              "summary": "…", "outcome": "fixed|skipped|open|missed-merge", "commit"?: "<fix sha>" } ],
+              "reviewed_head"?: "<sha>" },   // reviewed_head: the HEAD the last review pass covered, written by verify step 4; a missing key means no review has run yet. Findings and qa results build up across verify re-entries and are never reset
   // missed-merge (also on feedback.items): fixed on the branch, but the PR merged or closed without the fix. Never counts as fixed, and shows as unresolved. Automatic close-out of a paused, failed or limited run marks missed fixes too. A feedback item is "open" when the PR finished mid-round before it was acted on
   "followups": [ { "title": "…", "kind": "finding|pr-feedback", "stage": "plan|verify|feedback", "role": "planner", "id": "#12", "url": "…", "status": "open", "why_not_here": "outside-diff", "file": "…", "created_at": "…" } ],   // items filed from this run via `factory-state followup`; a missing key is []
   "qa": { "criteria": [ { "criterion": "…", "covered": true, "evidence": "…" } ],

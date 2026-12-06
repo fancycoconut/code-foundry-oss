@@ -56,7 +56,7 @@ Inputs: the plan and touchpoints from state, the branch, and the commit prefix m
 ```
 
 ## reviewer (one agent per configured review skill, launched in parallel)
-Inputs: the repo, the base and the branch (so it reads `git diff <base>...HEAD` itself), the acceptance criteria, and the name of the skill to apply. Report only: never post to GitHub, never edit files.
+Inputs: the repo, the base and the branch (so it reads `git diff <base>...HEAD` itself), the acceptance criteria, and the name of the skill to apply. Optionally a review range: when the factory passes `<from>..HEAD`, report findings only for changes in that range and use `<base>...HEAD` only as context. Report only: never post to GitHub, never edit files.
 ```json
 {"skill": "pr-review", "findings": [{"severity": "important|nit|pre_existing", "file": "…", "line": 1,
   "summary": "…", "failure_scenario": "…"}],
@@ -64,7 +64,7 @@ Inputs: the repo, the base and the branch (so it reads `git diff <base>...HEAD` 
 ```
 
 ## qa
-Inputs: the repo, the base, the branch, the source item key or URL, and the PR URL if there is one. Uses the existing read-only `qa-review` agent. The factory also tells QA how much of its Broader review section to skip, based on the reviewers launched in this run (rule: `../factory/stages/verify.md` step 4).
+Inputs: the repo, the base, the branch, the source item key or URL, and the PR URL if there is one. Optionally a review range: when the factory passes `<from>..HEAD`, check only changes in that range and use `<base>...HEAD` only as context. Uses the existing read-only `qa-review` agent. The factory also tells QA how much of its Broader review section to skip, based on the reviewers launched in this run (rule: `../factory/stages/verify.md` step 4).
 
 If the configured agent isn't installed (it isn't among the Agent tool's available agent types, or launching it fails with an "agent type not found" error), skip QA: don't pause, ask, fail the stage, retry or substitute another agent. Record it in `unverified` (verify.md step 4), and don't emit a `usage` event or run `factory-state limit`. This applies only to the `qa` role and only to a missing agent. Usage limits and every other error follow the rules above, including Limits.
 ```json

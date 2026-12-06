@@ -82,6 +82,18 @@ class FixerReuseTests(unittest.TestCase):
                 self.assertIsNone(continues_fixer.search(stage_text(stage)))
 
 
+class ReviewOutcomesKeptTests(unittest.TestCase):
+    def test_verify_records_the_reviewed_head_and_never_replaces_stored_results(self):
+        verify = stage_text("verify")
+        for text in ("review.reviewed_head", "rev-parse HEAD", "never replace what is stored"):
+            with self.subTest(text=text):
+                self.assertIn(text, verify)
+
+    def test_state_schema_documents_reviewed_head(self):
+        schema = (ROOT / "skills" / "factory-shared" / "state-schema.md").read_text(encoding="utf-8")
+        self.assertIn("reviewed_head", schema)
+
+
 class UsageEventTests(unittest.TestCase):
     def test_usage_waits_for_a_background_agents_task_notification(self):
         roles = (ROOT / "skills" / "factory-shared" / "roles.md").read_text(encoding="utf-8")
