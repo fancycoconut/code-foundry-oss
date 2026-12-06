@@ -57,11 +57,11 @@
   "abandons": [ { …same shape… } ],
   "previous_prs": [ { …pr… } ],   // written by `factory-state restart`: PRs closed when the run was abandoned
   // optional, written once a non-dry run is done or abandoned (factory-insights --freeze, or the live refresh when its PR finishes)
-  "metrics": { "version": 4, "abandons": [ "superseded" ], "outcome": "merged", "lead_time_seconds": 3600, "stage_seconds": { "plan": 180 },
+  "metrics": { "version": 5, "abandons": [ "superseded" ], "outcome": "merged", "lead_time_seconds": 3600, "stage_seconds": { "plan": 180 },
                "gate_wait_seconds": 600, "limited_seconds": 1800, "limit_hits": { "usage": 1 }, "pauses": 1, "pause_reasons": { "plan/medium": 1 }, "ci_loops": 2,
                "plan_level": "low", "ship_level": "medium", "escalated": true,
                "usage": { "agents": 4, "tokens": 120000, "tool_uses": 90, "unmeasured": 0, "cost_usd": null, "cost_basis": "unpriced",
-                          "by_model": { … }, "by_role": { … } }, "frozen_at": "…" },
+                          "by_model": { … }, "by_role": { … }, "by_skills_version": { … } }, "frozen_at": "…" },
   "created_at": "…", "updated_at": "…"
 }
 ```

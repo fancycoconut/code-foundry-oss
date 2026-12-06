@@ -460,6 +460,19 @@ class InsightsDashboardTests(unittest.TestCase):
         self.assertIn("<b>–</b><span><span class=ico aria-hidden=true>💲</span> Est. cost", page)
         self.assertIn("Cost: unpriced", page)
 
+    def test_skills_version_line_shortens_a_sha_and_keeps_dirty(self):
+        run = self.done_run()
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        events.emit(run["run_id"], "usage", "build", {"tokens": 1200, "skills_version": f"{sha}-dirty"})
+        page = dashboard.render([state.load(run["run_id"])])
+        self.assertIn("Skills version: 0123456-dirty 1 agent · 1,200 tokens", page)
+        self.assertNotIn(sha, page)
+
+    def test_cost_tooltip_lists_only_the_top_skills_versions(self):
+        by_version = {f"v{n}": {"tokens": n} for n in range(1, 8)}
+        text = dashboard._top_versions_text(by_version)
+        self.assertEqual(text, "v7 7, v6 6, v5 5, v4 4, v3 3, +2 more")
+
     def test_priced_usage_shows_a_cost(self):
         run = self.done_run()
         events.emit(run["run_id"], "usage", "build", {"model": "opus", "tokens": 2_000_000})

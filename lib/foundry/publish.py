@@ -109,7 +109,18 @@ def _metrics(run: dict, prices: dict) -> dict | None:
     keep = ("finished_at", "lead_time_seconds", "stage_seconds", "gate_wait_seconds", "limited_seconds", "limit_hits",
             "pauses", "plan_level", "ship_level", "escalated", "outcome")
     return {**{k: m.get(k) for k in keep},
-            **{k: usage.get(k) for k in ("agents", "tokens", "tool_uses", "unmeasured", "cost_usd", "cost_basis")}}
+            **{k: usage.get(k) for k in ("agents", "tokens", "tool_uses", "unmeasured", "cost_usd", "cost_basis")},
+            "by_skills_version": _by_skills_version(usage.get("by_skills_version"))}
+
+
+def _by_skills_version(split) -> dict:
+    """Versions are cut to 40 chars, so two can share a key: sum them rather than overwrite."""
+    merged: dict = {}
+    for version, b in (split or {}).items():
+        slot = merged.setdefault(_text(version)[:40], {"agents": 0, "tokens": 0})
+        for k in slot:
+            slot[k] += b.get(k) or 0
+    return merged
 
 
 def run_doc(run: dict, events: list[dict], machine: str, prices: dict) -> dict:

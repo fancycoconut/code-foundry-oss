@@ -95,6 +95,20 @@ class RunDocTests(PublishTestCase):
             doc = publish.run_doc(run, log, "m", {})
         self.assertEqual((doc["metrics"]["agents"], doc["metrics"]["unmeasured"]), (1, 1))
 
+    def test_doc_metrics_split_by_skills_version(self):
+        log = [{"kind": "usage", "stage": "build", "data": {"role": "builder", "tokens": 100, "skills_version": "abc1234"}},
+               {"kind": "usage", "stage": "verify", "data": {"role": "qa", "tokens": 50}}]
+        run = make_run()
+        with mock.patch("foundry.state.read_events", return_value=log):
+            doc = publish.run_doc(run, log, "m", {})
+        split = doc["metrics"]["by_skills_version"]
+        self.assertEqual(split["abc1234"], {"agents": 1, "tokens": 100})
+        self.assertEqual(split["unknown"], {"agents": 1, "tokens": 50})
+
+    def test_skills_versions_sharing_a_cut_key_are_summed(self):
+        split = {"v" * 40 + "a": {"agents": 1, "tokens": 10}, "v" * 40 + "b": {"agents": 2, "tokens": 5}}
+        self.assertEqual(publish._by_skills_version(split), {"v" * 40: {"agents": 3, "tokens": 15}})
+
     def test_long_text_is_cut(self):
         run = make_run(plan={"summary": "x" * 5000})
         self.assertEqual(len(publish.run_doc(run, [], "m", {})["plan_summary"]), publish.TEXT_LIMIT)
@@ -200,6 +214,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("<title>Code Foundry Insights</title>", page)
         self.assertNotIn("innerHTML", page)
         self.assertNotIn("<script src", page)
+        self.assertIn("by_skills_version", page)
 
 
 if __name__ == "__main__":

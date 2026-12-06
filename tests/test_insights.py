@@ -105,6 +105,17 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(totals["by_role"]["fixer"], {"agents": 1, "tokens": 500, "tool_uses": 2,
                                                       "duration_seconds": 30})
 
+    def test_totals_by_skills_version_with_a_missing_one_unknown(self):
+        totals = insights.usage_totals([usage(skills_version="abc1234"), usage(tokens=500, skills_version="abc1234"),
+                                        usage()], {})
+        self.assertEqual(totals["by_skills_version"]["abc1234"]["agents"], 2)
+        self.assertEqual(totals["by_skills_version"]["abc1234"]["tokens"], 1500)
+        self.assertEqual(totals["by_skills_version"]["unknown"]["agents"], 1)
+
+    def test_a_non_string_skills_version_is_unknown(self):
+        totals = insights.usage_totals([usage(skills_version=["a"]), usage(skills_version=7)], {})
+        self.assertEqual(totals["by_skills_version"]["unknown"]["agents"], 2)
+
     def test_unpriced_without_prices_or_reported_cost(self):
         totals = insights.usage_totals([usage()], {})
         self.assertEqual((totals["cost_usd"], totals["cost_basis"]), (None, "unpriced"))
@@ -254,6 +265,14 @@ class SummaryTests(Isolated):
         self.assertEqual(summary["usage"]["tokens"], 2000)
         self.assertEqual(summary["usage"]["by_model"]["opus"]["agents"], 2)
 
+    def test_skills_versions_merge_across_runs(self):
+        log = [usage(skills_version="abc1234"), usage(tokens=500)]
+        a = insights.run_metrics(full_run(), log, {})
+        b = insights.run_metrics(full_run(), [usage(skills_version="abc1234")], {})
+        merged = insights.summarize([a, b])["usage"]["by_skills_version"]
+        self.assertEqual((merged["abc1234"]["agents"], merged["abc1234"]["tokens"]), (2, 2000))
+        self.assertEqual(merged["unknown"]["tokens"], 500)
+
     def test_limits_are_totalled(self):
         log = [limited(0, "build", "usage"), ev(10, "build", "resumed")]
         a = insights.run_metrics(full_run(), log, {})
@@ -321,6 +340,12 @@ class FreezeTests(Isolated):
         frozen["metrics"]["version"] = insights.VERSION - 1
         self.assertEqual(insights.metrics_for(frozen, {})["usage"]["tokens"], 999)
 
+    def test_a_version_4_snapshot_is_recomputed_with_skills_versions(self):
+        run = self.make_run(status="done", stage="done", metrics={"version": 4, "usage": {"tokens": 5}})
+        events.emit(run["run_id"], "usage", "build", {"tokens": 7, "skills_version": "abc1234"})
+        m = insights.metrics_for(state.load(run["run_id"]), {})
+        self.assertEqual(m["usage"]["by_skills_version"]["abc1234"]["tokens"], 7)
+
     def test_a_version_1_snapshot_is_recomputed_with_limits(self):
         run = self.make_run(status="done", stage="done", metrics={"version": 1, "usage": {"tokens": 5}})
         events.emit(run["run_id"], "limited", "build", {"kind": "usage"})
@@ -335,7 +360,7 @@ class FreezeTests(Isolated):
         files = [p for p in Path(os.environ["FACTORY_HOME"]).rglob("state.json")]
         before = [p.read_bytes() for p in files]
         m = insights.metrics_for(state.load(run["run_id"]), {})
-        self.assertEqual((m["version"], m["usage"]["unmeasured"]), (4, 1))
+        self.assertEqual((m["version"], m["usage"]["unmeasured"]), (insights.VERSION, 1))
         self.assertEqual((len(files), [p.read_bytes() for p in files]), (1, before))
 
 

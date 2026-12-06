@@ -18,7 +18,7 @@ from . import config, limits, risk, state
 
 # 2 added limited_seconds and limit_hits; 3 added abandons; 4 added usage.unmeasured; unmeasured events no longer make
 # cost unpriced. Older snapshots are recomputed from events.
-VERSION = 4
+VERSION = 5
 FINISHED = ("done", state.ABANDONED)
 SPAN_STARTS = ("started", "approved", "resumed")
 SPAN_ENDS = ("finished", "failed", "rejected", "limited", "interrupted")
@@ -124,21 +124,27 @@ def _add_usage(bucket: dict, usage: dict) -> dict:
     return bucket
 
 
+def _skills_version(usage: dict) -> str:
+    version = usage.get("skills_version")
+    return version if isinstance(version, str) and version else "unknown"
+
+
 def usage_totals(events: list[dict], prices: dict) -> dict:
-    """Agents launched, tokens, tool uses and agent time, in total and by model and role, from `usage` events.
+    """Agents launched, tokens, tool uses and agent time, in total and by model, role and skills version, from `usage` events.
     Cost covers measured events only."""
     usages = [e["data"] for e in events if e.get("kind") == "usage" and isinstance(e.get("data"), dict)]
     totals = {"agents": 0, "tokens": 0, "tool_uses": 0, "duration_seconds": 0}
-    by_model, by_role, costs = {}, {}, []
+    by_model, by_role, by_skills_version, costs = {}, {}, {}, []
     for usage in usages:
         _add_usage(totals, usage)
         _add_usage(by_model.setdefault(usage.get("model") or "unknown", {}), usage)
         _add_usage(by_role.setdefault(usage.get("role") or "unknown", {}), usage)
+        _add_usage(by_skills_version.setdefault(_skills_version(usage), {}), usage)
         if not _is_unmeasured(usage):
             costs.append(_cost(usage, prices))
     cost, basis = _total_cost(costs)
     return {**totals, "unmeasured": len(usages) - len(costs), "cost_usd": cost, "cost_basis": basis,
-            "by_model": by_model, "by_role": by_role}
+            "by_model": by_model, "by_role": by_role, "by_skills_version": by_skills_version}
 
 
 def outcome(run: dict) -> str:
@@ -231,19 +237,24 @@ def _median(values: list) -> int | None:
     return int(median(values)) if values else None
 
 
+def _merged_buckets(used: list[dict], key: str) -> dict:
+    merged = {}
+    for usage in used:
+        for name, bucket in (usage.get(key) or {}).items():
+            so_far = merged.get(name, {})
+            merged[name] = {field: so_far.get(field, 0) + value for field, value in bucket.items()}
+    return merged
+
+
 def _usage_summary(metrics: list[dict]) -> dict:
     used = [m["usage"] for m in metrics if (m.get("usage") or {}).get("agents")]
-    by_model = {}
-    for usage in used:
-        for model, bucket in (usage.get("by_model") or {}).items():
-            merged = by_model.get(model, {})
-            by_model[model] = {key: merged.get(key, 0) + value for key, value in bucket.items()}
     cost, basis = _total_cost([(u.get("cost_usd") or 0, u.get("cost_basis") or "unpriced")
                                for u in used if _has_measured(u)])
     return {"agents": sum(u.get("agents", 0) for u in used), "tokens": sum(u.get("tokens", 0) for u in used),
             "tool_uses": sum(u.get("tool_uses", 0) for u in used),
             "unmeasured": sum(u.get("unmeasured", 0) for u in used), "cost_usd": cost, "cost_basis": basis,
-            "by_model": by_model}
+            "by_model": _merged_buckets(used, "by_model"),
+            "by_skills_version": _merged_buckets(used, "by_skills_version")}
 
 
 def _median_stage_seconds(metrics: list[dict]) -> dict[str, int]:

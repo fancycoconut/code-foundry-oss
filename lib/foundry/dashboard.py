@@ -307,6 +307,29 @@ def _cost_tile(usage: dict) -> tuple[str, str]:
     return value, f"{why}. Unmeasured agents, left out of the cost: {unmeasured}"
 
 
+MAX_VERSIONS_SHOWN = 5
+
+
+def _short_version(version: str) -> str:
+    return re.sub(r"^([0-9a-f]{7})[0-9a-f]+", lambda m: m.group(1), version)
+
+
+def _agents_text(count: int) -> str:
+    return f"{count} agent" if count == 1 else f"{count} agents"
+
+
+def _versions_text(by_version: dict) -> str:
+    return " · ".join(f"{_short_version(version)} {_agents_text(bucket.get('agents', 0))} · {bucket.get('tokens', 0):,} tokens"
+                      for version, bucket in by_version.items()) or "none recorded"
+
+
+def _top_versions_text(by_version: dict) -> str:
+    ranked = sorted(by_version.items(), key=lambda item: item[1].get("tokens", 0), reverse=True)
+    shown = ", ".join(f"{_short_version(version)} {bucket.get('tokens', 0):,}"
+                      for version, bucket in ranked[:MAX_VERSIONS_SHOWN])
+    return f"{shown}, +{len(ranked) - MAX_VERSIONS_SHOWN} more" if len(ranked) > MAX_VERSIONS_SHOWN else shown
+
+
 def _hits_text(hits: dict) -> str:
     return ", ".join(f"{kind} {count}" for kind, count in sorted(hits.items())) or "no limits hit"
 
@@ -326,6 +349,7 @@ def _insights_html(run: dict, prices: dict) -> str:
         f"Limited: {_clock(m.get('limited_seconds') or 0)} ({_hits_text(m.get('limit_hits') or {})})",
         f"Plan → ship risk: {levels + (' (escalated)' if m.get('escalated') else '') if levels else 'not rated'}",
         f"Agents: {usage.get('agents', 0)} · {usage.get('tokens', 0):,} tokens · {usage.get('tool_uses', 0)} tool uses",
+        f"Skills version: {_versions_text(usage.get('by_skills_version') or {})}",
         f"Cost: {_cost_text(usage)}",
     ]
     frozen = m.get("frozen_at")
@@ -546,6 +570,9 @@ def _insight_tiles(runs: list[dict], prices: dict) -> str:
     summary = insights.summarize(insights.collect(runs, prices=prices))
     lead = summary["median_lead_time_seconds"]
     cost, cost_why = _cost_tile(summary["usage"])
+    by_version = summary["usage"].get("by_skills_version") or {}
+    if by_version:
+        cost_why += ". Tokens by skills version: " + _top_versions_text(by_version)
     tiles = [
         ("Median lead time", _clock(lead) if lead is not None else "–", "lead", ""),
         ("Plan→ship escalations", f"{summary['escalations']}/{summary['rated']}" if summary["rated"] else "–",

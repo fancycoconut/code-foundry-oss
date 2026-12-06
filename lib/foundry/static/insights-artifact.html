@@ -282,12 +282,60 @@ function lineChart(title, pick, fmt) {
   return el("div", {class: "chart"}, el("h3", {text: title}), svg, legend);
 }
 
+// Tokens per skills version. Documents published before by_skills_version existed lack the key, which counts as empty.
+function skillsVersions(runs) {
+  const totals = Object.create(null);
+  for (const r of runs) {
+    const by = metrics(r).by_skills_version;
+    if (!by || typeof by !== "object") continue;
+    for (const [version, b] of Object.entries(by)) {
+      const tokens = Number(b?.tokens);
+      if (isFinite(tokens)) totals[version] = (totals[version] ?? 0) + tokens;
+    }
+  }
+  return totals;
+}
+
+const VERSION_ROWS = 8;
+const compact = (n) => new Intl.NumberFormat("en", {notation: "compact", maximumFractionDigits: 1}).format(n);
+const clip = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+
+// The biggest versions by tokens, with the rest summed into one "other" row.
+function topVersions(totals) {
+  const all = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+  const rest = all.slice(VERSION_ROWS).reduce((sum, [, v]) => sum + v, 0);
+  return rest > 0 ? [...all.slice(0, VERSION_ROWS), ["other", rest]] : all;
+}
+
+function versionChart(title, totals) {
+  const rows = topVersions(totals);
+  const W = 320, ROW = 22, H = Math.max(60, rows.length * ROW + 8), L = 80, R = 50;
+  const max = Math.max(1, ...rows.map(([, v]) => v));
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", title);
+  const add = (tag, a, text) => { const n = document.createElementNS(ns, tag); for (const k in a) n.setAttribute(k, a[k]); if (text != null) n.textContent = text; svg.append(n); return n; };
+  add("line", {x1: L, x2: L, y1: 0, y2: H, stroke: "var(--line)", "stroke-width": 1});
+  rows.forEach(([version, tokens], i) => {
+    const y = 4 + i * ROW, w = Math.max(1, (W - L - R) * tokens / max);
+    const label = add("text", {x: L - 4, y: y + 12, "text-anchor": "end"}, clip(version, 12));
+    const full = document.createElementNS(ns, "title");
+    full.textContent = version;
+    label.append(full);
+    add("rect", {x: L, y, width: w, height: 16, fill: "var(--muted)"});
+    add("text", {x: L + w + 4, y: y + 12}, compact(tokens));
+  });
+  if (!rows.length) add("text", {x: W / 2, y: H / 2, "text-anchor": "middle"}, "Nothing to chart in these weeks");
+  return el("div", {class: "chart"}, el("h3", {text: title}), svg);
+}
+
 function renderTrends() {
-  const gaps = costGaps(chartedMachines().flatMap((m) => series(m, weeks(), (rs) => rs)).flat());
+  const finished = chartedMachines().flatMap((m) => series(m, weeks(), (rs) => rs)).flat();
+  const gaps = costGaps(finished);
   $("trends").replaceChildren(
     lineChart("🚀 Runs finished per week", (rs) => rs.length, (v) => v.toFixed(0)),
     lineChart("⏱️ Median lead time (hours)", (rs) => { const m = median(rs.map((r) => metrics(r).lead_time_seconds).filter((x) => typeof x === "number")); return m == null ? null : m / 3600; }, (v) => v.toFixed(1)),
-    lineChart(`💲 Est. cost per week (USD)${gaps ? ` · left out: ${gaps}` : ""}`, weekCost, (v) => `$${v.toFixed(0)}`));
+    lineChart(`💲 Est. cost per week (USD)${gaps ? ` · left out: ${gaps}` : ""}`, weekCost, (v) => `$${v.toFixed(0)}`),
+    versionChart("🧩 Tokens by skills version", skillsVersions(finished)));
 }
 
 const COLS = [["Item", "item"], ["Machine", "machine"], ["Repo", "repo"], ["Stage", "stage"], ["Status", "status"],
