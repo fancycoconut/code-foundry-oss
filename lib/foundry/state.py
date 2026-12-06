@@ -54,7 +54,7 @@ def new_run(source: str, item_id: str, repo: str, title: str = "") -> dict:
         "run_id": run_id,
         "source": {"type": source, "id": item_id, "title": title},
         "repo": repo,
-        "skills_version": install.installed_skill_version(),
+        "factory_version": install.installed_factory_version(),
         "branch": None,
         "stage": "intake",
         "status": "running",

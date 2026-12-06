@@ -1,4 +1,4 @@
-"""What's known about the installed skills: sync.sh copies them rather than linking them."""
+"""What's known about the installed skills and agents: sync.sh copies them rather than linking them."""
 import os
 from pathlib import Path
 
@@ -7,8 +7,8 @@ from .paths import FOUNDRY_ROOT
 VERSION_FILE = ".factory-source-version"  # written by sync.sh
 
 
-def installed_skill_version(skills_dest: Path | None = None) -> str | None:
-    """The repo commit the installed skills were copied from, as sync.sh recorded it. None when it can't tell."""
+def installed_factory_version(skills_dest: Path | None = None) -> str | None:
+    """The repo commit the installed skills and agents were copied from, as sync.sh recorded it. None when it can't tell."""
     try:
         return ((skills_dest or _skills_dest()) / VERSION_FILE).read_text(encoding="utf-8").strip() or None
     except (OSError, RuntimeError, UnicodeDecodeError):

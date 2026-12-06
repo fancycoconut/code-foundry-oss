@@ -30,7 +30,7 @@ factory-event <run> <stage> usage --repo <worktree> --data '{"role": "builder", 
 - `model`, `model_source`: the role's `model` with `"config"` when it's set, otherwise the agent's frontmatter model with `"agent"`.
 - `tokens`, `tool_uses`, `duration_ms`: copy the numbers **exactly** from the Agent tool's result (its total tokens, tool uses and duration), or for a continued agent, from that round's result. A background role agent's hand-back message has no usage numbers: wait for its task notification before emitting the event, and copy them from there. Leave a key out only when no result or notification shows it. Never estimate or round. `factory-insights` counts an event with neither `tokens` nor `cost_usd` as unmeasured.
 - `cost_usd`: only if the Agent result reports a cost. Never work one out yourself: `factory-insights` estimates cost from `[insights] prices`, or shows it as unpriced.
-- `skills_version`: `factory-event` adds it itself, so never set it.
+- `factory_version`: `factory-event` adds it itself, so never set it. (Older events carry it as `skills_version`.)
 
 `factory-insights` and the dashboard read these events. They carry no prompt or reply text.
 

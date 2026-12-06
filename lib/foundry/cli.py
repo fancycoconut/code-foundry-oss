@@ -274,12 +274,12 @@ def state_main(argv=None) -> int:
     return 0
 
 
-def _with_skills_version(data):
-    """Usage data stamped with the skills version installed now: stage files are read as each stage runs."""
-    if not isinstance(data, dict) or "skills_version" in data:
+def _with_factory_version(data):
+    """Usage data stamped with the factory version installed now: stage files are read as each stage runs."""
+    if not isinstance(data, dict) or "factory_version" in data or "skills_version" in data:
         return data
-    version = install.installed_skill_version()
-    return {**data, "skills_version": version} if version else data
+    version = install.installed_factory_version()
+    return {**data, "factory_version": version} if version else data
 
 
 def event_main(argv=None) -> int:
@@ -295,7 +295,7 @@ def event_main(argv=None) -> int:
     try:
         data = _read_json(args.data_file) if args.data_file else json.loads(args.data)
         if args.kind == "usage":
-            data = _with_skills_version(data)
+            data = _with_factory_version(data)
         sinks = ["jsonl", "html"]
         if args.repo:
             sinks = cfg.load_config(Path(args.repo)).get("observability", {}).get("sinks", sinks)

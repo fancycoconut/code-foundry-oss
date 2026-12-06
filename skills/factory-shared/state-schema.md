@@ -7,7 +7,7 @@
               "item_type": "Bug", "priority": "Minor", "acceptance_criteria": ["…"] },
   "repo": "/abs/path/to/worktree",     // the run's worktree once intake step 7 has set it; until then, the origin repo
   "origin_repo": "/abs/path/to/target/repo",   // the target repo the worktree is made from; set at intake step 4; used by clean, restart and follow-up claims
-  "skills_version": "<commit sha>[-dirty]|unknown|null",   // the installed skills' source commit when the run was created, as sync.sh recorded it; null when there's no record, and older runs lack the key
+  "factory_version": "<commit sha>[-dirty]|unknown|null",   // the installed skills' and agents' source commit when the run was created, as sync.sh recorded it; null when there's no record, and older runs lack the key (runs before the rename carry it as `skills_version`, which readers still accept)
   "base": "master",                    // default branch the work is based on
   "branch": "proj-123-order-sort",
   "stage": "intake|plan|build|verify|ship|deliver|done|feedback",   // a no-code run goes plan → deliver → done
@@ -62,7 +62,7 @@
                "gate_wait_seconds": 600, "limited_seconds": 1800, "limit_hits": { "usage": 1 }, "pauses": 1, "pause_reasons": { "plan/medium": 1 }, "ci_loops": 2,
                "plan_level": "low", "ship_level": "medium", "escalated": true,
                "usage": { "agents": 4, "tokens": 120000, "tool_uses": 90, "unmeasured": 0, "cost_usd": null, "cost_basis": "unpriced",
-                          "by_model": { … }, "by_role": { … }, "by_skills_version": { … } }, "frozen_at": "…" },
+                          "by_model": { … }, "by_role": { … }, "by_factory_version": { … } }, "frozen_at": "…" },
   "created_at": "…", "updated_at": "…"
 }
 ```
@@ -101,7 +101,7 @@ Each role agent adds a `usage` event (contract in `roles.md`, Usage):
 { "ts": "…", "run_id": "…", "stage": "build", "kind": "usage",
   "data": { "role": "builder", "agent": "foundry-builder", "model": "opus", "model_source": "config|agent",
             "tokens": 48210, "tool_uses": 37, "duration_ms": 412000, "cost_usd": … /* only if the Agent result reports one */,
-            "skills_version": "…" /* added by factory-event: the version installed when the event is emitted; absent when it can't be read */ } }
+            "factory_version": "…" /* added by factory-event: the version installed when the event is emitted; absent when it can't be read; older events carry `skills_version`, which readers still accept */ } }
 ```
 - **Measured:** `tokens`, `tool_uses`, `duration_ms`, copied from the Agent result, and stage, gate and limit times from event timestamps.
 - **Declared:** `model`, from the role's config or the agent's frontmatter.

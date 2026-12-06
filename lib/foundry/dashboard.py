@@ -366,7 +366,7 @@ def _insights_html(run: dict, prices: dict) -> str:
         f"Limited: {_clock(m.get('limited_seconds') or 0)} ({_hits_text(m.get('limit_hits') or {})})",
         f"Plan → ship risk: {levels + (' (escalated)' if m.get('escalated') else '') if levels else 'not rated'}",
         f"Agents: {usage.get('agents', 0)} · {usage.get('tokens', 0):,} tokens · {usage.get('tool_uses', 0)} tool uses",
-        f"Skills version: {_versions_text(usage.get('by_skills_version') or {})}",
+        f"Factory version: {_versions_text(usage.get('by_factory_version') or {})}",
         f"Cost: {_cost_text(usage)}",
     ]
     frozen = m.get("frozen_at")
@@ -588,9 +588,9 @@ def _insight_tiles(runs: list[dict], prices: dict) -> str:
     summary = insights.summarize(insights.collect(runs, prices=prices))
     lead = summary["median_lead_time_seconds"]
     cost, cost_why = _cost_tile(summary["usage"])
-    by_version = summary["usage"].get("by_skills_version") or {}
+    by_version = summary["usage"].get("by_factory_version") or {}
     if by_version:
-        cost_why += ". Tokens by skills version: " + _top_versions_text(by_version)
+        cost_why += ". Tokens by factory version: " + _top_versions_text(by_version)
     tiles = [
         ("Median lead time", _clock(lead) if lead is not None else "–", "lead", ""),
         ("Plan→ship escalations", f"{summary['escalations']}/{summary['rated']}" if summary["rated"] else "–",

@@ -11,6 +11,8 @@ REFERENCE = re.compile(r"`(\.\./[^`\s]+|[^`\s]+\.md)`")
 # These name the retired skills on purpose: sync.sh removes them.
 MAY_NAME_RETIRED = ("sync.sh", "tests/test_skill_layout.py")
 
+SYNC_SCRIPT = ROOT / "sync.sh"
+
 
 def stage_text(stage: str) -> str:
     return (STAGES_DIR / f"{stage}.md").read_text(encoding="utf-8")
@@ -102,6 +104,16 @@ class UsageEventTests(unittest.TestCase):
             "emitting the event, and copy them from there.",
             roles,
         )
+
+
+class SourceVersionTests(unittest.TestCase):
+    def test_version_covers_skills_and_agents(self):
+        self.assertIn("status --porcelain -- skills agents", SYNC_SCRIPT.read_text(encoding="utf-8"))
+
+    def test_version_is_written_after_the_agents_are_installed(self):
+        script = SYNC_SCRIPT.read_text(encoding="utf-8")
+        agents_loop = script.index("/agents/foundry-*.md; do")
+        self.assertGreater(script.index("|| write_source_version"), agents_loop)
 
 
 if __name__ == "__main__":

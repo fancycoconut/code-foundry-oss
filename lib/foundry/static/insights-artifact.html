@@ -282,11 +282,11 @@ function lineChart(title, pick, fmt) {
   return el("div", {class: "chart"}, el("h3", {text: title}), svg, legend);
 }
 
-// Tokens per skills version. Documents published before by_skills_version existed lack the key, which counts as empty.
-function skillsVersions(runs) {
+// Tokens per factory version. Documents published before the rename carry by_skills_version; before that, neither key, which counts as empty.
+function factoryVersions(runs) {
   const totals = Object.create(null);
   for (const r of runs) {
-    const by = metrics(r).by_skills_version;
+    const by = metrics(r).by_factory_version ?? metrics(r).by_skills_version;
     if (!by || typeof by !== "object") continue;
     for (const [version, b] of Object.entries(by)) {
       const tokens = Number(b?.tokens);
@@ -335,7 +335,7 @@ function renderTrends() {
     lineChart("🚀 Runs finished per week", (rs) => rs.length, (v) => v.toFixed(0)),
     lineChart("⏱️ Median lead time (hours)", (rs) => { const m = median(rs.map((r) => metrics(r).lead_time_seconds).filter((x) => typeof x === "number")); return m == null ? null : m / 3600; }, (v) => v.toFixed(1)),
     lineChart(`💲 Est. cost per week (USD)${gaps ? ` · left out: ${gaps}` : ""}`, weekCost, (v) => `$${v.toFixed(0)}`),
-    versionChart("🧩 Tokens by skills version", skillsVersions(finished)));
+    versionChart("🧩 Tokens by factory version", factoryVersions(finished)));
 }
 
 const COLS = [["Item", "item"], ["Machine", "machine"], ["Repo", "repo"], ["Stage", "stage"], ["Status", "status"],

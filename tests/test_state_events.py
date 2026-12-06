@@ -33,14 +33,14 @@ class SkillsVersionTests(unittest.TestCase):
             self.assertEqual(cli.event_main([run_id, "build", kind, "--data", data]), 0)
         return json.loads(out.getvalue())["data"]
 
-    def test_new_run_records_the_installed_skills_version(self):
-        self.assertEqual(state.load(self.new_run_id())["skills_version"], "abc123")
+    def test_new_run_records_the_installed_factory_version(self):
+        self.assertEqual(state.load(self.new_run_id())["factory_version"], "abc123")
 
     def test_usage_event_gets_the_version_installed_now_not_the_runs(self):
         run_id = self.new_run_id()
         self.version_file.write_text("def456\n", encoding="utf-8")
-        self.assertEqual(self.emitted_data(run_id, "usage"), {"role": "builder", "skills_version": "def456"})
-        self.assertEqual(state.load(run_id)["skills_version"], "abc123")
+        self.assertEqual(self.emitted_data(run_id, "usage"), {"role": "builder", "factory_version": "def456"})
+        self.assertEqual(state.load(run_id)["factory_version"], "abc123")
 
     def test_usage_event_omits_an_unreadable_version_despite_the_runs(self):
         run_id = self.new_run_id()
@@ -53,6 +53,10 @@ class SkillsVersionTests(unittest.TestCase):
     def test_explicit_version_in_data_is_kept(self):
         data = self.emitted_data(self.new_run_id(), "usage", '{"skills_version": "mine"}')
         self.assertEqual(data, {"skills_version": "mine"})
+
+    def test_explicit_factory_version_in_data_is_kept(self):
+        data = self.emitted_data(self.new_run_id(), "usage", '{"factory_version": "mine"}')
+        self.assertEqual(data, {"factory_version": "mine"})
 
 
 class StateTests(unittest.TestCase):
@@ -485,15 +489,15 @@ class InsightsDashboardTests(unittest.TestCase):
         self.assertIn("<b>–</b><span><span class=ico aria-hidden=true>💲</span> Est. cost", page)
         self.assertIn("Cost: unpriced", page)
 
-    def test_skills_version_line_shortens_a_sha_and_keeps_dirty(self):
+    def test_factory_version_line_shortens_a_sha_and_keeps_dirty(self):
         run = self.done_run()
         sha = "0123456789abcdef0123456789abcdef01234567"
-        events.emit(run["run_id"], "usage", "build", {"tokens": 1200, "skills_version": f"{sha}-dirty"})
+        events.emit(run["run_id"], "usage", "build", {"tokens": 1200, "factory_version": f"{sha}-dirty"})
         page = dashboard.render([state.load(run["run_id"])])
-        self.assertIn("Skills version: 0123456-dirty 1 agent · 1,200 tokens", page)
+        self.assertIn("Factory version: 0123456-dirty 1 agent · 1,200 tokens", page)
         self.assertNotIn(sha, page)
 
-    def test_cost_tooltip_lists_only_the_top_skills_versions(self):
+    def test_cost_tooltip_lists_only_the_top_factory_versions(self):
         by_version = {f"v{n}": {"tokens": n} for n in range(1, 8)}
         text = dashboard._top_versions_text(by_version)
         self.assertEqual(text, "v7 7, v6 6, v5 5, v4 4, v3 3, +2 more")

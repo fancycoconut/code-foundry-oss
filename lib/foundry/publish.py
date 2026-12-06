@@ -110,10 +110,10 @@ def _metrics(run: dict, prices: dict) -> dict | None:
             "pauses", "plan_level", "ship_level", "escalated", "outcome")
     return {**{k: m.get(k) for k in keep},
             **{k: usage.get(k) for k in ("agents", "tokens", "tool_uses", "unmeasured", "cost_usd", "cost_basis")},
-            "by_skills_version": _by_skills_version(usage.get("by_skills_version"))}
+            "by_factory_version": _by_factory_version(usage.get("by_factory_version"))}
 
 
-def _by_skills_version(split) -> dict:
+def _by_factory_version(split) -> dict:
     """Versions are cut to 40 chars, so two can share a key: sum them rather than overwrite."""
     merged: dict = {}
     for version, b in (split or {}).items():
