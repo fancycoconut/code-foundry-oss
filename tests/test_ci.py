@@ -13,7 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from helpers import SPAWN_SCRIPT, assert_closed, git, make_repo, write  # also puts lib/ on sys.path
+from helpers import ORPHAN_SCRIPT, SPAWN_SCRIPT, assert_closed, git, make_repo, write  # also puts lib/ on sys.path
 
 from foundry import ci, cli, processes
 
@@ -280,6 +280,18 @@ class RunLocalTests(unittest.TestCase):
         start = time.monotonic()
         ci.run_local(self.repo, f"{{python}} spawn.py {server.getsockname()[1]}", 5)
         self.assertLess(time.monotonic() - start, 30, "the call blocked until the grandchild's 60s sleep ended")
+        connection = server.accept()[0]
+        self.addCleanup(connection.close)
+        connection.settimeout(10)
+        assert_closed(self, connection)
+
+    def test_timeout_kills_descendants_whose_parent_exited(self):
+        server = socket.create_server(("127.0.0.1", 0))
+        server.settimeout(30)
+        self.addCleanup(server.close)
+        write(Path(self.repo), "orphan.py", ORPHAN_SCRIPT)
+        out = ci.run_local(self.repo, f"{{python}} orphan.py {server.getsockname()[1]}", 15)
+        self.assertIn("timed out", out["tail"])
         connection = server.accept()[0]
         self.addCleanup(connection.close)
         connection.settimeout(10)

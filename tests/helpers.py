@@ -17,6 +17,15 @@ CHILD = "import socket, sys, time; s = socket.create_connection(('127.0.0.1', in
 subprocess.run([sys.executable, "-c", CHILD, sys.argv[1]])
 """
 
+# The launcher starts an intermediate process that starts the grandchild and exits at once, orphaning it.
+ORPHAN_SCRIPT = """
+import subprocess, sys, time
+MIDDLE = "import subprocess, sys; subprocess.Popen([sys.executable, '-c', sys.argv[2], sys.argv[1]])"
+CHILD = "import socket, sys, time; s = socket.create_connection(('127.0.0.1', int(sys.argv[1]))); time.sleep(60)"
+subprocess.run([sys.executable, "-c", MIDDLE, sys.argv[1], CHILD])
+time.sleep(60)
+"""
+
 
 def git(repo: Path, *args: str) -> str:
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
