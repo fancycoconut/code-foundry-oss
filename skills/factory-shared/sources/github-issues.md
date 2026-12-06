@@ -4,6 +4,7 @@ Config: `source.label`. Optionally `source.repo` (`owner/name`); the default is 
 
 ## Same issue repo
 `#<n>` belongs to the issue repo, which isn't always the code repo. A checkout's issue repo is its config `source.repo` if set, else its `origin`.
+- `factory-state list --repo <path>` is the deterministic check for runs from that checkout, but it drops runs it can't place: another checkout, or a legacy run with no `origin_repo`. So run each duplicate check both ways: with `--repo <origin>` (those runs count), and without `--repo`, comparing issue repos for the rest. Intake step 3 (and its `--delivered` check) and `list(label)` below do this.
 - Read them with `factory-config --repo <path> source` and `git -C <path> remote get-url origin`. Compare as `owner/name`, ignoring case.
 - For a run, `<path>` is the `repo` that `factory-state list` returns. If `<path>/.git` doesn't exist (the directory is gone or a leftover), use `factory-state get <run-id> origin_repo` instead. Don't run `git` in a leftover: it could resolve a parent repo.
 - If a run's issue repo can't be determined, count the run.
@@ -12,9 +13,9 @@ Config: `source.label`. Optionally `source.repo` (`owner/name`); the default is 
 ```
 gh issue list --repo <owner/name> --label "<label>" --state open --json number,title,labels,createdAt --limit 100
 ```
-Skip issues that already have an active run: one whose `source.id` (`#<n>`) is in `factory-state list --status running --status paused --status limited --status in-review`, and which has the same issue repo as the target repo ("Same issue repo").
+Skip issues that already have an active run: one whose `source.id` (`#<n>`) is in `factory-state list --repo <origin> --status running --status paused --status limited --status in-review`, or is in the same list without `--repo` for a run with the same issue repo as the target repo ("Same issue repo").
 
-Also skip issues that already have a posted result: one whose `source.id` is in `factory-state list --delivered`, using the same "Same issue repo" rule. Say which ones you skipped because they already have a posted result, and that the user can rerun one with `/factory run <id>`. If an item's newest delivered run is `failed`, point to `/factory resume <run-id>` for it instead.
+Also skip issues that already have a posted result: one whose `source.id` is in `factory-state list --repo <origin> --delivered`, or in `factory-state list --delivered` for a run with the same issue repo ("Same issue repo"). Say which ones you skipped because they already have a posted result, and that the user can rerun one with `/factory run <id>`. If an item's newest delivered run is `failed`, point to `/factory resume <run-id>` for it instead.
 
 ## get(id)
 `gh issue view <n> --repo <owner/name> --json number,title,body,labels,url`. Map it into `state.source`:

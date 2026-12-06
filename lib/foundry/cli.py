@@ -1,6 +1,7 @@
 """Entry points behind bin/factory-*. JSON on stdout, errors on stderr, non-zero exit on failure."""
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -56,11 +57,19 @@ def _list_entry(run: dict) -> dict:
             "followup_pending": bool((run.get("closeout") or {}).get("followup_pending"))}
 
 
+def _absolute_repo(spelling: str) -> str:
+    # a POSIX-style /c/x or /x is already absolute to state.same_checkout, even where os.path says otherwise
+    path = os.path.expanduser(spelling)
+    return path if path.startswith("/") else os.path.abspath(path)
+
+
 def _matches(run: dict, statuses: list[str] | None, source_id: str | None, pr_number: int | None,
-             delivered: bool) -> bool:
+             delivered: bool, repo: str | None) -> bool:
     if delivered and not state.comment_posted(run):
         return False
     if statuses and run.get("status") not in statuses:
+        return False
+    if repo is not None and not state.same_checkout(run, repo):
         return False
     if source_id is not None and (run.get("source") or {}).get("id") != source_id:
         return False
@@ -167,6 +176,7 @@ def state_main(argv=None) -> int:
     listing = sub.add_parser("list")
     listing.add_argument("--status", action="append", help="repeat to match any of several")
     listing.add_argument("--source-id", help="e.g. #12 or PROJ-1")
+    listing.add_argument("--repo", help="target repo path (relative paths resolve against the cwd); matches origin_repo, else repo; drops runs it can't place")
     listing.add_argument("--pr", type=int, help="PR number")
     listing.add_argument("--delivered", action="store_true", help="only runs whose result comment was posted")
     path = sub.add_parser("path")
@@ -230,7 +240,8 @@ def state_main(argv=None) -> int:
             _print({"ok": True, "key": args.key, **appended})
         elif args.cmd == "list":
             _print([_list_entry(run) for run in state.all_runs()
-                    if _matches(run, args.status, args.source_id, args.pr, args.delivered)])
+                    if _matches(run, args.status, args.source_id, args.pr, args.delivered,
+                              args.repo and _absolute_repo(args.repo))])
         elif args.cmd == "path":
             print(state.run_dir(args.run_id))
         elif args.cmd == "wait":

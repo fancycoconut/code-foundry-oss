@@ -256,9 +256,17 @@ def _repo_identity(spelling: str) -> str:
     return os.path.normcase(path)
 
 
-def _followup_claims_dir(run: dict) -> Path:
+def _run_repo_identity(run: dict) -> str:
     # origin_repo first: `repo` can be the per-run worktree, which no other run shares
-    repo = _repo_identity(run.get("origin_repo") or run["repo"])
+    return _repo_identity(run.get("origin_repo") or run["repo"])
+
+
+def same_checkout(run: dict, path: str) -> bool:
+    return _run_repo_identity(run) == _repo_identity(path)
+
+
+def _followup_claims_dir(run: dict) -> Path:
+    repo = _run_repo_identity(run)
     return factory_home() / "followups" / hashlib.sha256(repo.encode()).hexdigest()[:16]
 
 

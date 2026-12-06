@@ -195,6 +195,46 @@ class StateCliTests(unittest.TestCase):
         self.run_with("#3", "running")
         self.assertEqual(self.listed_ids("--pr", "12"), {shipped})
 
+    def run_in(self, item: str, repo: str, origin_repo: str | None = None, pr: dict | None = None) -> str:
+        run = state.new_run("github-issues", item, repo)
+        run.update(pr=pr)
+        if origin_repo:
+            run["origin_repo"] = origin_repo
+        state.save(run)
+        return run["run_id"]
+
+    def test_list_repo_matches_origin_repo_not_the_worktree(self):
+        mine = self.run_in("#1", "/work/wt-1", "/code/app")
+        self.run_in("#2", "/work/wt-2", "/code/other")
+        self.assertEqual(self.listed_ids("--repo", "/code/app"), {mine})
+
+    def test_list_repo_falls_back_to_repo_without_origin_repo(self):
+        old = self.run_in("#1", "/code/app")
+        self.run_in("#2", "/code/other")
+        self.assertEqual(self.listed_ids("--repo", "/code/app"), {old})
+
+    def test_list_repo_combines_with_pr_and_source_id(self):
+        shipped = self.run_in("#1", "/wt/1", "/code/app", {"number": 12})
+        self.run_in("#2", "/wt/2", "/code/app", {"number": 13})
+        self.run_in("#4", "/wt/3", "/code/other", {"number": 12})
+        self.assertEqual(self.listed_ids("--repo", "/code/app", "--pr", "12"), {shipped})
+        self.assertEqual(self.listed_ids("--repo", "/code/app", "--source-id", "#1"), {shipped})
+        self.assertEqual(self.listed_ids("--repo", "/code/other", "--source-id", "#1"), set())
+
+    def test_list_repo_resolves_a_relative_path_against_the_cwd(self):
+        mine = self.run_in("#1", "/work/wt-1", os.getcwd())
+        self.run_in("#2", "/work/wt-2", "/code/other")
+        self.assertEqual(self.listed_ids("--repo", "."), {mine})
+
+    def test_same_checkout_ignores_trailing_slash(self):
+        run = {"repo": "/wt", "origin_repo": "/code/app"}
+        self.assertTrue(state.same_checkout(run, "/code/app/"))
+        self.assertFalse(state.same_checkout(run, "/wt"))
+
+    @unittest.skipUnless(os.name == "nt", "Git Bash spelling only differs on Windows")
+    def test_same_checkout_ignores_git_bash_spelling(self):
+        self.assertTrue(state.same_checkout({"repo": "C:/code/app"}, "/c/code/app"))
+
     def run_with_delivery(self, item: str, comment_status: str | None) -> str:
         run = state.new_run("github-issues", item, "/repo")
         if comment_status:

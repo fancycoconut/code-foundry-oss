@@ -6,7 +6,7 @@
   "source": { "type": "jira", "id": "PROJ-123", "title": "…", "url": "…",
               "item_type": "Bug", "priority": "Minor", "acceptance_criteria": ["…"] },
   "repo": "/abs/path/to/worktree",     // the run's worktree once intake step 7 has set it; until then, the origin repo
-  "origin_repo": "/abs/path/to/target/repo",   // the target repo the worktree is made from; set at intake step 4; used by clean, restart and follow-up claims
+  "origin_repo": "/abs/path/to/target/repo",   // the target repo the worktree is made from; set at intake step 4; used by clean, restart, follow-up claims and `factory-state list --repo`
   "factory_version": "<commit sha>[-dirty]|unknown|null",   // the installed skills' and agents' source commit when the run was created, as sync.sh recorded it; null when there's no record, and older runs lack the key (runs before the rename carry it as `skills_version`, which nothing reads)
   "base": "master",                    // default branch the work is based on
   "branch": "proj-123-order-sort",
@@ -75,7 +75,7 @@ Lists like `touchpoints`, `unverified` and `gates` are built with `factory-state
 - `set <run> <key> <value>` (or `--value-file F` in place of the value, for `append` too): `{"ok": true, "key": "<key>"}`.
 - `append <run> <key> <value>`: `{"ok": true, "key": "<key>", "appended": <the new item>}`, not the whole list. `append <run> gates <entry> --answers-file F` puts the JSON `{question: answer}` object in `F` on the entry as `answers` and merges it into `<entry.stage>.answers`. Exit 1 (state untouched) for another key, an entry without a `stage`, or anything but a non-empty object with string answers.
 - `set` on a whole top-level object that holds `answers` (e.g. `plan`) keeps them: a stored answer wins over one in the new value.
-- `list [--status S]… [--source-id ID] [--pr N] [--delivered]`: newest first, each `{run_id, repo, stage, status, updated_at, source: {type, id, title}, followup_pending}` (a boolean: whether `closeout.followup_pending` is set). A run must match every filter given; repeated `--status` matches any of them.
+- `list [--status S]… [--source-id ID] [--pr N] [--repo PATH] [--delivered]`: newest first, each `{run_id, repo, stage, status, updated_at, source: {type, id, title}, followup_pending}` (a boolean: whether `closeout.followup_pending` is set). `--repo` compares `origin_repo`, else `repo`, by checkout identity and excludes runs it can't place (another checkout, or no `origin_repo` with a worktree `repo`); a relative path resolves against the cwd. A run must match every filter given; repeated `--status` matches any of them.
 
 ## Follow-up claims
 `factory-state followup` (with or without `--check`) claims the title so that two runs on one repo, on the same machine, can't both pass check-then-create. Claims live outside the run directories, in `~/.factory/followups/<repo-hash>/<title-hash>.<gen>.json`, each holding `{ "run_id", "title", "created_at", "gen" }`.
