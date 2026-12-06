@@ -275,6 +275,49 @@ class MissedCommitTests(Isolated):
         self.assertEqual([f["outcome"] for f in after["review"]["findings"]], ["fixed", "fixed"])
         self.assertIn("No commits were left out", after["unverified"][-1])
 
+    def test_missed_commits_leave_a_followup_pending_marker(self):
+        guard = fake_guard({"missed": ["bbb", "ccc"], "final_head": "abc", "uncertain": True})
+        after = self.close(guard, branch="factory/PROJ-1-sort")
+        self.assertEqual(after["closeout"]["followup_pending"], {
+            "pr_number": 7, "pr_state": "merged", "stage": "verify", "final_head": "abc",
+            "missed": ["bbb", "ccc"], "uncertain": True, "branch": "factory/PROJ-1-sort"})
+
+    def test_no_marker_for_a_dry_run_a_guard_error_or_nothing_missed(self):
+        missed = {"missed": ["bbb"], "final_head": "abc", "uncertain": False}
+        for guard, extra in ((fake_guard(missed), {"dry_run": True}),
+                             (fake_guard(error=FileNotFoundError("no worktree")), {}),
+                             (fake_guard(), {})):
+            self.assertNotIn("closeout", self.close(guard, **extra))
+
+
+class FollowupPendingAttentionTests(Isolated):
+    PENDING = {"followup_pending": {"pr_number": 7, "missed": ["bbb"]}}
+
+    def test_pending_followup_needs_you_and_is_an_alert(self):
+        run = make_run(closeout=self.PENDING)
+        label = f"follow-up pending: run /factory status {run['run_id']} to file it"
+        self.assertEqual(dashboard.attention(run, {}), [("followup", label)])
+        self.assertEqual([k for k, _ in dashboard.alerts([run], {run["run_id"]: {}})], [f"{run['run_id']}:followup"])
+
+    def test_no_marker_or_a_cleared_one_needs_nothing(self):
+        self.assertEqual(dashboard.attention(make_run(), {}), [])
+        self.assertEqual(dashboard.attention(make_run(closeout={"followup_pending": None}), {}), [])
+
+    def test_pending_followup_blocks_cleaning(self):
+        merged = {"state": "merged"}
+        self.assertTrue(dashboard.cleanable(make_run(closeout={"followup_pending": None}), merged))
+        self.assertFalse(dashboard.cleanable(make_run(closeout=self.PENDING), merged))
+
+    def test_card_says_keep_while_followup_is_pending(self):
+        page = dashboard.render([make_run(closeout=self.PENDING)], "tok")
+        self.assertIn("Keep: follow-up pending", page)
+        self.assertNotIn("Safe to clean", page)
+
+    def test_rendered_page_shows_the_label(self):
+        run = make_run(closeout=self.PENDING)
+        page = dashboard.render([run], "tok")
+        self.assertIn(f"follow-up pending: run /factory status {run['run_id']} to file it", page)
+
 
 class DoneTests(Isolated):
     """A run with a PR is only done once the PR is merged or closed."""

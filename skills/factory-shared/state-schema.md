@@ -38,6 +38,7 @@
   "followups": [ { "title": "…", "kind": "finding|pr-feedback", "stage": "plan|verify|feedback", "role": "planner", "id": "#12", "url": "…", "status": "open", "why_not_here": "outside-diff", "file": "…", "created_at": "…" } ],   // items filed from this run via `factory-state followup`; a missing key is []
   "qa": { "criteria": [ { "criterion": "…", "covered": true, "evidence": "…" } ],
           "concerns": [ "…" ] },   // a missing concerns key is []
+  "closeout": { "followup_pending"?: { "pr_number": 7, "pr_state": "merged|closed", "stage": "verify", "final_head": "<sha>", "missed": ["<sha>"], "uncertain": false, "branch": "…" } },   // optional. Set only by automatic close-out of a paused, failed or limited run (not a dry run) whose PR left commits out. Cleared (set to null) by commands/closeout-followup.md once the follow-up is filed or skipped. The dashboard shows a follow-up pending attention reason while it is set
   "unverified": [ "…what could not be built, run or checked, and why…" ],
   "screenshots": { "before": ["name.png"], "after": ["name.png"] },   // optional, written by ship when UI files changed and [screenshots] is enabled; event screenshots; failures go to unverified
   "pr": { "url": "…", "number": 123, "state": "draft|open|merged|closed" },   // the PR guard (verify, ship, feedback) can set merged or closed while a stage is running; outside_factory: true when the PR finished before the run shipped it (before ship created or readied it)
@@ -74,7 +75,7 @@ Lists like `touchpoints`, `unverified` and `gates` are built with `factory-state
 - `set <run> <key> <value>` (or `--value-file F` in place of the value, for `append` too): `{"ok": true, "key": "<key>"}`.
 - `append <run> <key> <value>`: `{"ok": true, "key": "<key>", "appended": <the new item>}`, not the whole list. `append <run> gates <entry> --answers-file F` puts the JSON `{question: answer}` object in `F` on the entry as `answers` and merges it into `<entry.stage>.answers`. Exit 1 (state untouched) for another key, an entry without a `stage`, or anything but a non-empty object with string answers.
 - `set` on a whole top-level object that holds `answers` (e.g. `plan`) keeps them: a stored answer wins over one in the new value.
-- `list [--status S]… [--source-id ID] [--pr N] [--delivered]`: newest first, each `{run_id, repo, stage, status, updated_at, source: {type, id, title}}`. A run must match every filter given; repeated `--status` matches any of them.
+- `list [--status S]… [--source-id ID] [--pr N] [--delivered]`: newest first, each `{run_id, repo, stage, status, updated_at, source: {type, id, title}, followup_pending}` (a boolean: whether `closeout.followup_pending` is set). A run must match every filter given; repeated `--status` matches any of them.
 
 ## Follow-up claims
 `factory-state followup` (with or without `--check`) claims the title so that two runs on one repo, on the same machine, can't both pass check-then-create. Claims live outside the run directories, in `~/.factory/followups/<repo-hash>/<title-hash>.<gen>.json`, each holding `{ "run_id", "title", "created_at", "gen" }`.

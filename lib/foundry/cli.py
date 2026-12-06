@@ -52,7 +52,8 @@ def _selected(current: dict, keys: list[str]):
 def _list_entry(run: dict) -> dict:
     source = run.get("source") or {}
     return {**{key: run.get(key) for key in ("run_id", "repo", "stage", "status", "updated_at")},
-            "source": {key: source.get(key) for key in ("type", "id", "title")}}
+            "source": {key: source.get(key) for key in ("type", "id", "title")},
+            "followup_pending": bool((run.get("closeout") or {}).get("followup_pending"))}
 
 
 def _matches(run: dict, statuses: list[str] | None, source_id: str | None, pr_number: int | None,

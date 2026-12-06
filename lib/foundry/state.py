@@ -115,6 +115,15 @@ def _missed_note(run: dict, pr_state: str, guard: dict) -> str:
             f"{', '.join(missed)}{uncertain}.{keep}")
 
 
+def _mark_followup_pending(run: dict, pr_state: str, guard: dict) -> None:
+    if run.get("dry_run") or "error" in guard or not guard.get("missed"):
+        return
+    run.setdefault("closeout", {})["followup_pending"] = {
+        "pr_number": (run.get("pr") or {}).get("number"), "pr_state": pr_state, "stage": run.get("stage"),
+        "final_head": guard.get("final_head"), "missed": guard["missed"],
+        "uncertain": bool(guard.get("uncertain")), "branch": run.get("branch")}
+
+
 def finish_review(run_id: str, pr_state: str, guard: dict | None = None) -> bool:
     """Mark a run done once its PR is merged or closed. Re-reads state right before writing, and never touches a
     running run, because a skill is working on it.
@@ -122,7 +131,8 @@ def finish_review(run_id: str, pr_state: str, guard: dict | None = None) -> bool
     A paused, failed or limited run whose PR was merged or closed was finished by someone outside the factory, before ship.
     It's closed out too, and the stages it skipped are listed under unverified. `guard` is the PR guard's
     {missed, final_head, uncertain}, or {error} if it could not run. It adds a note on missed commits and marks
-    fixes that were missed as missed-merge. The follow-up issue for them is not filed here."""
+    fixes that were missed as missed-merge. The follow-up issue for them is not filed here: unless the run is a dry
+    run, missed commits leave closeout.followup_pending for the factory skill to file when the run is next opened."""
     if pr_state not in ("merged", "closed"):
         return False
     run = load(run_id)
@@ -136,6 +146,7 @@ def finish_review(run_id: str, pr_state: str, guard: dict | None = None) -> bool
         if guard is not None:
             run["unverified"].append(_missed_note(run, pr_state, guard))
             _mark_missed_fixes(run, guard.get("missed") or [])
+            _mark_followup_pending(run, pr_state, guard)
         run.setdefault("pr", {})["outside_factory"] = True
     run["status"] = "done"
     run.setdefault("pr", {})["state"] = pr_state

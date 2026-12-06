@@ -160,8 +160,21 @@ class StateCliTests(unittest.TestCase):
         run["source"].update(url="https://x/PROJ-1", acceptance_criteria=["sorted"])
         state.save(run)
         [entry] = self.reply("list")
-        self.assertEqual(set(entry), {"run_id", "repo", "stage", "status", "updated_at", "source"})
+        self.assertEqual(set(entry), {"run_id", "repo", "stage", "status", "updated_at", "source", "followup_pending"})
         self.assertEqual(entry["source"], {"type": "jira", "id": "PROJ-1", "title": "Order sort"})
+
+    def test_list_flags_a_pending_followup(self):
+        pending = self.run_with("#1", "done")
+        run = state.load(pending)
+        run["closeout"] = {"followup_pending": {"pr_number": 7}}
+        state.save(run)
+        cleared = self.run_with("#2", "done")
+        run = state.load(cleared)
+        run["closeout"] = {"followup_pending": None}
+        state.save(run)
+        plain = self.run_with("#3", "done")
+        flags = {e["run_id"]: e["followup_pending"] for e in self.reply("list")}
+        self.assertEqual(flags, {pending: True, cleared: False, plain: False})
 
     def test_list_status_filter_is_repeatable(self):
         running, paused = self.run_with("#1", "running"), self.run_with("#2", "paused")

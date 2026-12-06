@@ -131,6 +131,8 @@ def attention(run: dict, lv: dict) -> list[tuple[str, str]]:
         reasons.append(("failed", "failed"))
     if run.get("status") == LIMITED:
         reasons.append((LIMITED, limit_label(run)))
+    if followup_pending(run):
+        reasons.append(("followup", f"follow-up pending: run /factory status {run['run_id']} to file it"))
     if (run.get("pr") or {}).get("url") and pr_state(run, lv) == "open":
         checks = (lv.get("checks") or {}).get("status")
         if checks == "fail" or (not checks and (run.get("ci") or {}).get("status") == "failed"):
@@ -162,12 +164,16 @@ def has_worktree(run: dict) -> bool:
     return bool(run.get("repo")) and (_worktree_path(run["repo"]) / ".git").exists()
 
 
+def followup_pending(run: dict) -> bool:
+    return bool((run.get("closeout") or {}).get("followup_pending"))
+
+
 def cleanable(run: dict, lv: dict) -> bool:
     """Done with its worktree still a git worktree: safe for /factory clean. A run with a PR is only done once the PR is
     merged or closed. Without one, it's a dry run or a no-code run whose comment was posted."""
     has_pr = bool((run.get("pr") or {}).get("url"))
     finished = pr_state(run, lv) in ("merged", "closed") if has_pr else bool(run.get("dry_run")) or comment_posted(run)
-    return run.get("status") == "done" and finished and has_worktree(run)
+    return run.get("status") == "done" and finished and has_worktree(run) and not followup_pending(run)
 
 
 def load_live(runs: list[dict]) -> dict[str, dict]:
@@ -412,6 +418,7 @@ def _detail(run: dict, events: list[dict], lv: dict, prices: dict) -> str:
         cleanup = f"Safe to clean: {finished}. Run <code>/factory clean</code>."
     else:
         cleanup = "<span class=none>Keep: " + _esc(
+            "follow-up pending" if followup_pending(run) else
             "PR still in review" if run.get("status") == IN_REVIEW else
             "run not finished" if run.get("status") != "done" else "no PR and not a dry run") + "</span>"
     sections = [
