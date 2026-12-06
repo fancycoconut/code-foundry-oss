@@ -9,6 +9,13 @@ from pathlib import Path
 from . import processes, risk
 
 MAX_REASON_CHARS = 200
+DEFAULT_UI_PATTERNS = ["**/*.css", "**/*.scss", "**/*.sass", "**/*.less", "**/*.html", "**/*.htm", "**/*.jsx",
+                       "**/*.tsx", "**/*.vue", "**/*.svelte", "**/*.razor", "**/*.cshtml"]
+
+
+def ui_patterns(config: dict) -> list[str]:
+    """`screenshots.paths` when set, else the built-in UI globs. The defaults only flag likely UI changes for ship's note; capture still needs both paths and command (see `enabled`)."""
+    return config.get("screenshots", {}).get("paths") or DEFAULT_UI_PATTERNS
 
 
 def ui_files(files: dict[str, int], patterns: list[str]) -> list[str]:

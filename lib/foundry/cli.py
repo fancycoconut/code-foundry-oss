@@ -419,8 +419,7 @@ def _screenshots_ui(args) -> int:
     except (cfg.ConfigError, subprocess.CalledProcessError) as error:
         print(f"factory-screenshots: {getattr(error, 'stderr', '') or error}", file=sys.stderr)
         return 2
-    patterns = conf.get("screenshots", {}).get("paths", [])
-    _print({"enabled": screenshots.enabled(conf), "ui_files": screenshots.ui_files(files, patterns)})
+    _print({"enabled": screenshots.enabled(conf), "ui_files": screenshots.ui_files(files, screenshots.ui_patterns(conf))})
     return 0
 
 

@@ -25,6 +25,18 @@ class UiFilesTests(unittest.TestCase):
         self.assertEqual(screenshots.ui_files({"a.tsx": 1}, []), [])
         self.assertEqual(screenshots.ui_files({"a.py": 1}, ["**/*.tsx"]), [])
 
+    def test_ui_patterns_prefer_configured_paths(self):
+        conf = {"screenshots": {"paths": ["src/ui/**"]}}
+        self.assertEqual(screenshots.ui_patterns(conf), ["src/ui/**"])
+
+    def test_ui_patterns_default_when_paths_missing_or_empty(self):
+        self.assertEqual(screenshots.ui_patterns({}), screenshots.DEFAULT_UI_PATTERNS)
+        self.assertEqual(screenshots.ui_patterns({"screenshots": {"paths": []}}), screenshots.DEFAULT_UI_PATTERNS)
+
+    def test_default_patterns_flag_ui_files_only(self):
+        files = {"a/b.tsx": 1, "c.css": 1, "d.py": 1}
+        self.assertEqual(screenshots.ui_files(files, screenshots.DEFAULT_UI_PATTERNS), ["a/b.tsx", "c.css"])
+
 
 class EnabledTests(unittest.TestCase):
     def test_needs_both_paths_and_command(self):
@@ -236,7 +248,15 @@ class ScreenshotsCliTests(unittest.TestCase):
         git(repo, "commit", "-q", "-m", "ui")
         code, out, _ = self.call("ui", "--repo", str(repo), "--base", "HEAD~1")
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(out), {"enabled": False, "ui_files": []})
+        self.assertEqual(json.loads(out), {"enabled": False, "ui_files": ["a.tsx"]})
+
+    def test_ui_is_empty_when_no_ui_file_changed(self):
+        repo = make_repo()
+        write(repo, "a.py", "x\n")
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "py")
+        code, out, _ = self.call("ui", "--repo", str(repo), "--base", "HEAD~1")
+        self.assertEqual((code, json.loads(out)), (0, {"enabled": False, "ui_files": []}))
 
     def test_ui_lists_matching_files_when_configured(self):
         repo = make_repo()
