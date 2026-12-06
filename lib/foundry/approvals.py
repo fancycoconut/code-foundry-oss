@@ -52,7 +52,7 @@ def _is_ci_failure_pause(run: dict, gate: dict) -> bool:
     stage = gate.get("stage") or run.get("stage")
     if stage == "verify":
         return True
-    return stage in ("feedback", "ship") and (run.get("ci") or {}).get("status") == "failed"
+    return stage in ("feedback", "ship") and (run.get("ci") or {}).get("status") in ("failed", "blocked")
 
 
 def _stored_rating(run: dict, stage: str) -> tuple[str, str] | None:
@@ -139,17 +139,21 @@ def _last_ci_failure(run: dict) -> str:
     return f"{_esc(last.get('summary'))}{link}"
 
 
-def _context(run: dict, stage: str) -> str:
+def _context(run: dict, gate: dict) -> str:
+    stage = gate.get("stage") or run.get("stage")
     summary = (run.get("plan") or {}).get("summary")
     if stage == "plan" and summary:
         return f"<div class=context><b>Plan:</b> {_esc(summary)}</div>"
-    failure = _last_ci_failure(run) if stage == "verify" else ""
+    if not _is_ci_failure_pause(run, gate):
+        return ""
+    failure = _last_ci_failure(run)
     return f"<div class=context><b>Last CI failure:</b> {failure}</div>" if failure else ""
 
 
-def _terminal_commands(run_id: str, stage: str) -> str:
+def _terminal_commands(run: dict, gate: dict) -> str:
+    run_id = run["run_id"]
     commands = [f"/factory resume {run_id} --approve"]
-    if stage == "verify":
+    if _is_ci_failure_pause(run, gate):
         commands += [f"/factory resume {run_id} --rerun-ci", f"/factory resume {run_id} --approve --skip-ci"]
     return "".join(f"<div class=cmd><code>{_esc(c)}</code>"
                    f"<button class=copy type=button data-copy='{_esc(c)}'>Copy</button></div>" for c in commands)
@@ -167,7 +171,6 @@ def _detail_sections(run: dict, gate: dict, stage: str) -> list[str]:
     placeholders = run.get("placeholders") or []
     unverified = run.get("unverified") or []
     concerns = (run.get("qa") or {}).get("concerns") or []
-    failure = _last_ci_failure(run)
     sections = [
         reasons and _section("Risk reasons", _list(reasons)),
         plan.get("steps") and _section("Plan steps", _list(plan["steps"])),
@@ -177,9 +180,8 @@ def _detail_sections(run: dict, gate: dict, stage: str) -> list[str]:
         placeholders and _section(f"Placeholders ({len(placeholders)})", _list(placeholders, _placeholder)),
         unverified and _section(f"Not verified ({len(unverified)})", _list(unverified, _item)),
         concerns and _section(f"QA concerns ({len(concerns)})", _list(concerns, _item)),
-        failure and _section("Last CI failure", f"<div>{failure}</div>"),
         _section("Repo and run", f"<div>{_esc(Path(run.get('repo') or '').name)} · <code>{_esc(run['run_id'])}</code></div>"),
-        _section("In the terminal", _terminal_commands(run["run_id"], stage)),
+        _section("In the terminal", _terminal_commands(run, gate)),
     ]
     return [s for s in sections if s]
 
@@ -194,7 +196,7 @@ def _ship_blocked_note(run: dict, gate: dict) -> str:
     blockers = []
     if run.get("placeholders"):
         blockers.append("the placeholders are filled")
-    if (run.get("ci") or {}).get("status") == "failed":
+    if (run.get("ci") or {}).get("status") in ("failed", "blocked"):
         blockers.append("CI is green (or use --approve --skip-ci in the terminal)")
     if not blockers:
         return ""
@@ -265,7 +267,7 @@ def _decision_form(run: dict, gate: dict, token: str) -> str:
 def _card(run: dict, gate: dict, token: str) -> str:
     stage = gate.get("stage") or run.get("stage")
     return (f"<article class=card id='{_esc(run['run_id'])}' data-stage='{_esc(stage)}'>"
-            f"{_header(run, gate, stage)}{_why(gate)}{_glance(run)}{_context(run, stage)}"
+            f"{_header(run, gate, stage)}{_why(gate)}{_glance(run)}{_context(run, gate)}"
             f"{_details(run, gate, stage)}{_decision_form(run, gate, token)}</article>")
 
 
