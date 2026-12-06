@@ -78,6 +78,63 @@ class AbandonTests(unittest.TestCase):
         self.assertEqual(state.restart_abandoned(run_id)["stage"], "build")
         self.assertNotIn("previous_prs", state.load(run_id))
 
+    def test_restart_clears_qa_and_reviewed_head_but_keeps_findings(self):
+        run_id = self.make()
+        run = state.load(run_id)
+        findings = [{"summary": "x", "outcome": "open"}]
+        run["review"] = {"findings": findings, "reviewed_head": "abc"}
+        run["qa"] = {"criteria": [{"criterion": "c"}], "concerns": ["old"]}
+        state.save(run)
+        state.abandon(run_id, "stuck")
+        state.restart_abandoned(run_id)
+        run = state.load(run_id)
+        self.assertEqual(run["qa"], {"criteria": [], "concerns": []})
+        self.assertEqual(run["review"], {"findings": findings})
+
+    def test_restart_clears_reviewed_head_when_there_is_no_qa(self):
+        run_id = self.make()
+        run = state.load(run_id)
+        run.pop("qa", None)
+        run["review"] = {"findings": [], "reviewed_head": "abc"}
+        state.save(run)
+        state.abandon(run_id, "stuck")
+        state.restart_abandoned(run_id)
+        run = state.load(run_id)
+        self.assertNotIn("qa", run)
+        self.assertEqual(run["review"], {"findings": []})
+
+    def test_restart_clears_qa_when_there_is_no_review(self):
+        run_id = self.make()
+        run = state.load(run_id)
+        run.pop("review", None)
+        run["qa"] = {"criteria": [{"criterion": "c"}], "concerns": ["old"]}
+        state.save(run)
+        state.abandon(run_id, "stuck")
+        state.restart_abandoned(run_id)
+        run = state.load(run_id)
+        self.assertEqual(run["qa"], {"criteria": [], "concerns": []})
+        self.assertNotIn("review", run)
+
+    def test_restart_drops_only_qa_skipped_unverified_items(self):
+        run_id = self.make()
+        run = state.load(run_id)
+        run["unverified"] = ["QA skipped: no browser", "CI never started", "QA skipped: again"]
+        state.save(run)
+        state.abandon(run_id, "stuck")
+        state.restart_abandoned(run_id)
+        self.assertEqual(state.load(run_id)["unverified"], ["CI never started"])
+
+    def test_restart_without_qa_or_review_adds_neither(self):
+        run_id = self.make()
+        run = state.load(run_id)
+        run.pop("review", None)
+        state.save(run)
+        state.abandon(run_id, "stuck")
+        state.restart_abandoned(run_id)
+        run = state.load(run_id)
+        self.assertNotIn("qa", run)
+        self.assertNotIn("review", run)
+
     def test_restart_only_abandoned_runs(self):
         with self.assertRaises(ValueError):
             state.restart_abandoned(self.make())

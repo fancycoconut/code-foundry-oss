@@ -7,7 +7,7 @@
               "item_type": "Bug", "priority": "Minor", "acceptance_criteria": ["…"] },
   "repo": "/abs/path/to/worktree",     // the run's worktree once intake step 7 has set it; until then, the origin repo
   "origin_repo": "/abs/path/to/target/repo",   // the target repo the worktree is made from; set at intake step 4; used by clean, restart and follow-up claims
-  "factory_version": "<commit sha>[-dirty]|unknown|null",   // the installed skills' and agents' source commit when the run was created, as sync.sh recorded it; null when there's no record, and older runs lack the key (runs before the rename carry it as `skills_version`, which readers still accept)
+  "factory_version": "<commit sha>[-dirty]|unknown|null",   // the installed skills' and agents' source commit when the run was created, as sync.sh recorded it; null when there's no record, and older runs lack the key (runs before the rename carry it as `skills_version`, which nothing reads)
   "base": "master",                    // default branch the work is based on
   "branch": "proj-123-order-sort",
   "stage": "intake|plan|build|verify|ship|deliver|done|feedback",   // a no-code run goes plan → deliver → done
@@ -33,7 +33,7 @@
   "ci": { "loops": 2, "runs": [ { "url": "…", "conclusion": "failure", "summary": "…" } ], "status": "passed" },   // status: passed|failed|blocked|local-passed (blocked = CI never started: billing or spending limit; event ci-blocked, pause reason ci/billing. local-passed = blocked, but ci.local_command passed; ci.local = {command, exit, seconds, at, sha}; never auto-merged)
   "review": { "findings": [ { "source": "pr-review", "severity": "important", "file": "…", "line": 1,
                               "summary": "…", "outcome": "fixed|skipped|open|missed-merge", "commit"?: "<fix sha>" } ],
-              "reviewed_head"?: "<sha>" },   // reviewed_head: the HEAD the last review pass covered, written by verify step 4; a missing key means no review has run yet. Findings and qa results build up across verify re-entries and are never reset
+              "reviewed_head"?: "<sha>" },   // reviewed_head: the HEAD the last review pass covered, written by verify step 4; a missing key means no review has run yet. Findings and qa results build up across verify re-entries and are never reset, except that restarting an abandoned run clears `qa.concerns` and `qa.criteria` and removes `reviewed_head`, and drops `unverified` items starting `QA skipped:` (other items stay); `review.findings` are kept
   // missed-merge (also on feedback.items): fixed on the branch, but the PR merged or closed without the fix. Never counts as fixed, and shows as unresolved. Automatic close-out of a paused, failed or limited run marks missed fixes too. A feedback item is "open" when the PR finished mid-round before it was acted on
   "followups": [ { "title": "…", "kind": "finding|pr-feedback", "stage": "plan|verify|feedback", "role": "planner", "id": "#12", "url": "…", "status": "open", "why_not_here": "outside-diff", "file": "…", "created_at": "…" } ],   // items filed from this run via `factory-state followup`; a missing key is []
   "qa": { "criteria": [ { "criterion": "…", "covered": true, "evidence": "…" } ],

@@ -154,7 +154,8 @@ def finish_review(run_id: str, pr_state: str, guard: dict | None = None) -> bool
     return True
 
 
-ABANDONED = "abandoned"  # given up on by the user; its PR is closed. Only restart_abandoned brings it back.
+QA_SKIPPED_PREFIX = "QA skipped:"
+ABANDONED = "abandoned" # given up on by the user; its PR is closed. Only restart_abandoned brings it back.
 ABANDON_KINDS = ("wrong-approach", "superseded", "not-needed", "ticket-changed", "too-risky", "stuck", "other")
 ABANDON_NOTE_CHARS = 500
 RESTART_FROM_VERIFY = ("verify", "ship", "done", "feedback")  # past these the PR existed; verify opens a new one
@@ -185,9 +186,23 @@ def abandon(run_id: str, kind: str, note: str = "", by: str = "user", via: str =
     return entry
 
 
+def _clear_attempt_qa(run: dict) -> None:
+    """Drop the earlier attempt's QA results, review marker and `QA skipped:` notes. Review findings stay."""
+    qa, review = run.get("qa"), run.get("review")
+    if qa is not None:
+        qa["concerns"] = []
+        qa["criteria"] = []
+    if review is not None:
+        review.pop("reviewed_head", None)
+    if "unverified" in run:
+        run["unverified"] = [item for item in run["unverified"] if not item.startswith(QA_SKIPPED_PREFIX)]
+
+
 def restart_abandoned(run_id: str) -> dict:
     """Bring an abandoned run back to `running`. The closed PR moves to `previous_prs` and `pr` is cleared, so the
-    next PR the run needs is a new one. A run abandoned at verify or later restarts at verify, which opens it."""
+    next PR the run needs is a new one. A run abandoned at verify or later restarts at verify, which opens it.
+    The earlier attempt's QA results, `review.reviewed_head` and any `unverified` entries starting `QA skipped:` are
+    cleared, so review and QA run again. Other `unverified` entries stay."""
     run = load(run_id)
     if run.get("status") != ABANDONED:
         raise ValueError(f"run {run_id} is {run.get('status')!r}, not abandoned")
@@ -198,6 +213,7 @@ def restart_abandoned(run_id: str) -> dict:
     run["pr"] = None
     run.pop("abandoned", None)
     run.pop("metrics", None)  # an abandoned snapshot no longer describes the run
+    _clear_attempt_qa(run)
     run["ci"] = {**(run.get("ci") or {}), "status": None}
     run.update(stage=restart_at, status="running")
     save(run)
