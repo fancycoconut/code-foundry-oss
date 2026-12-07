@@ -4,6 +4,7 @@
 #
 # Only touches what this repo owns (factory*/ skills, foundry-*.md agents, factory-* scripts),
 # including removing the skills it has retired.
+# The version record is written after the skills and agents are installed, and covers skills/ and agents/.
 # Usage: sync.sh [-n|--dry-run]
 set -euo pipefail
 
@@ -53,11 +54,11 @@ discard_staging() {
 }
 trap discard_staging EXIT INT TERM
 
-# The repo commit the installed skills came from, marked dirty when skills/ had uncommitted changes.
+# The repo commit the installed skills and agents came from, marked dirty when either has uncommitted changes.
 source_version() {
   local head changes
   if head="$(git -C "$SOURCE_DIR" rev-parse HEAD 2>/dev/null)" &&
-     changes="$(git -C "$SOURCE_DIR" status --porcelain -- skills 2>/dev/null)"; then
+     changes="$(git -C "$SOURCE_DIR" status --porcelain -- skills agents 2>/dev/null)"; then
     echo "$head${changes:+-dirty}"
   else
     echo unknown
@@ -107,7 +108,6 @@ for skill in "$SOURCE_DIR"/skills/factory*/; do
   fi
   echo "  $name"
 done
-[ "$dry_run" = 1 ] || write_source_version
 
 for name in "${RETIRED_SKILLS[@]}"; do
   target="$SKILLS_DEST/$name"
@@ -123,6 +123,7 @@ for agent in "$SOURCE_DIR"/agents/foundry-*.md; do
   run cp "$agent" "$AGENTS_DEST/"
   echo "  $(basename "$agent")"
 done
+[ "$dry_run" = 1 ] || write_source_version
 
 echo "scripts -> $BIN_DEST"
 for script in "$SOURCE_DIR"/bin/factory-*; do

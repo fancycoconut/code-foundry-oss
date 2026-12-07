@@ -54,7 +54,7 @@ def new_run(source: str, item_id: str, repo: str, title: str = "") -> dict:
         "run_id": run_id,
         "source": {"type": source, "id": item_id, "title": title},
         "repo": repo,
-        "skills_version": install.installed_skill_version(),
+        "factory_version": install.installed_factory_version(),
         "branch": None,
         "stage": "intake",
         "status": "running",
@@ -115,6 +115,15 @@ def _missed_note(run: dict, pr_state: str, guard: dict) -> str:
             f"{', '.join(missed)}{uncertain}.{keep}")
 
 
+def _mark_followup_pending(run: dict, pr_state: str, guard: dict) -> None:
+    if run.get("dry_run") or "error" in guard or not guard.get("missed"):
+        return
+    run.setdefault("closeout", {})["followup_pending"] = {
+        "pr_number": (run.get("pr") or {}).get("number"), "pr_state": pr_state, "stage": run.get("stage"),
+        "final_head": guard.get("final_head"), "missed": guard["missed"],
+        "uncertain": bool(guard.get("uncertain")), "branch": run.get("branch")}
+
+
 def finish_review(run_id: str, pr_state: str, guard: dict | None = None) -> bool:
     """Mark a run done once its PR is merged or closed. Re-reads state right before writing, and never touches a
     running run, because a skill is working on it.
@@ -122,7 +131,8 @@ def finish_review(run_id: str, pr_state: str, guard: dict | None = None) -> bool
     A paused, failed or limited run whose PR was merged or closed was finished by someone outside the factory, before ship.
     It's closed out too, and the stages it skipped are listed under unverified. `guard` is the PR guard's
     {missed, final_head, uncertain}, or {error} if it could not run. It adds a note on missed commits and marks
-    fixes that were missed as missed-merge. The follow-up issue for them is not filed here."""
+    fixes that were missed as missed-merge. The follow-up issue for them is not filed here: unless the run is a dry
+    run, missed commits leave closeout.followup_pending for the factory skill to file when the run is next opened."""
     if pr_state not in ("merged", "closed"):
         return False
     run = load(run_id)
@@ -136,6 +146,7 @@ def finish_review(run_id: str, pr_state: str, guard: dict | None = None) -> bool
         if guard is not None:
             run["unverified"].append(_missed_note(run, pr_state, guard))
             _mark_missed_fixes(run, guard.get("missed") or [])
+            _mark_followup_pending(run, pr_state, guard)
         run.setdefault("pr", {})["outside_factory"] = True
     run["status"] = "done"
     run.setdefault("pr", {})["state"] = pr_state
@@ -143,7 +154,8 @@ def finish_review(run_id: str, pr_state: str, guard: dict | None = None) -> bool
     return True
 
 
-ABANDONED = "abandoned"  # given up on by the user; its PR is closed. Only restart_abandoned brings it back.
+QA_SKIPPED_PREFIX = "QA skipped:"
+ABANDONED = "abandoned" # given up on by the user; its PR is closed. Only restart_abandoned brings it back.
 ABANDON_KINDS = ("wrong-approach", "superseded", "not-needed", "ticket-changed", "too-risky", "stuck", "other")
 ABANDON_NOTE_CHARS = 500
 RESTART_FROM_VERIFY = ("verify", "ship", "done", "feedback")  # past these the PR existed; verify opens a new one
@@ -174,9 +186,23 @@ def abandon(run_id: str, kind: str, note: str = "", by: str = "user", via: str =
     return entry
 
 
+def _clear_attempt_qa(run: dict) -> None:
+    """Drop the earlier attempt's QA results, review marker and `QA skipped:` notes. Review findings stay."""
+    qa, review = run.get("qa"), run.get("review")
+    if qa is not None:
+        qa["concerns"] = []
+        qa["criteria"] = []
+    if review is not None:
+        review.pop("reviewed_head", None)
+    if "unverified" in run:
+        run["unverified"] = [item for item in run["unverified"] if not item.startswith(QA_SKIPPED_PREFIX)]
+
+
 def restart_abandoned(run_id: str) -> dict:
     """Bring an abandoned run back to `running`. The closed PR moves to `previous_prs` and `pr` is cleared, so the
-    next PR the run needs is a new one. A run abandoned at verify or later restarts at verify, which opens it."""
+    next PR the run needs is a new one. A run abandoned at verify or later restarts at verify, which opens it.
+    The earlier attempt's QA results, `review.reviewed_head` and any `unverified` entries starting `QA skipped:` are
+    cleared, so review and QA run again. Other `unverified` entries stay."""
     run = load(run_id)
     if run.get("status") != ABANDONED:
         raise ValueError(f"run {run_id} is {run.get('status')!r}, not abandoned")
@@ -187,6 +213,7 @@ def restart_abandoned(run_id: str) -> dict:
     run["pr"] = None
     run.pop("abandoned", None)
     run.pop("metrics", None)  # an abandoned snapshot no longer describes the run
+    _clear_attempt_qa(run)
     run["ci"] = {**(run.get("ci") or {}), "status": None}
     run.update(stage=restart_at, status="running")
     save(run)
@@ -229,9 +256,17 @@ def _repo_identity(spelling: str) -> str:
     return os.path.normcase(path)
 
 
-def _followup_claims_dir(run: dict) -> Path:
+def _run_repo_identity(run: dict) -> str:
     # origin_repo first: `repo` can be the per-run worktree, which no other run shares
-    repo = _repo_identity(run.get("origin_repo") or run["repo"])
+    return _repo_identity(run.get("origin_repo") or run["repo"])
+
+
+def same_checkout(run: dict, path: str) -> bool:
+    return _run_repo_identity(run) == _repo_identity(path)
+
+
+def _followup_claims_dir(run: dict) -> Path:
+    repo = _run_repo_identity(run)
     return factory_home() / "followups" / hashlib.sha256(repo.encode()).hexdigest()[:16]
 
 

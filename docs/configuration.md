@@ -87,7 +87,7 @@ If CI jobs never start because recent account payments failed or a spending limi
 The command runs in `cmd.exe` on Windows and `sh` elsewhere. Put double quotes, not single quotes, around `{tools}` and `{out}`, and use a TOML `'...'` string so you don't have to escape them.
 
 ### Screenshots in PRs
-Off unless both `paths` and `command` are set. When a run's diff touches a file matching `paths`, ship runs `command` twice, in a throwaway worktree of `origin/<base>` (before) and in the run worktree (after), and adds a `## Screenshots` Before/After table to the PR. Example for a Playwright script:
+Off unless both `paths` and `command` are set. When it is off but the diff touches a file matching `paths` (or, with `paths` unset, a built-in UI extension such as `.tsx` or `.css`), ship adds a `Screenshots: not configured` item under `unverified`. The built-in extensions include `.html`, `.htm` and `.css`, so a backend repo with docs, reports or templates can get this note often; setting `paths` narrows or replaces the defaults. When a run's diff touches a file matching `paths`, ship runs `command` twice, in a throwaway worktree of `origin/<base>` (before) and in the run worktree (after), and adds a `## Screenshots` Before/After table to the PR. Example for a Playwright script:
 ```toml
 [screenshots]
 paths = ["**/*.tsx", "src/ui/**"]

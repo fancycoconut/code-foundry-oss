@@ -100,7 +100,7 @@ def run_local(repo, command: str, timeout_seconds: int, log_path: str | None = N
 
     `{python}` in the command becomes the interpreter running the factory (Windows' cmd.exe resolves `python3` to
     the Store alias). `tail` is the last TAIL_LINES lines of combined output, for the fixer. A timeout is a failure
-    and kills the command's whole process tree.
+    and kills the command's whole process tree (on POSIX, not a descendant that starts its own session).
     With `log_path`, the full output is written there instead, and the result has its path as `log` and no `tail`.
     """
     if not command:

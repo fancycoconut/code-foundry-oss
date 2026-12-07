@@ -75,8 +75,8 @@ class FilterTests(unittest.TestCase):
 
     def test_bots_are_dropped_unless_they_review_code(self):
         comments = [comment("a", login="dependabot", kind="Bot"), comment("b", login="github-actions", kind="Bot"),
-                    comment("c", login="renovate[bot]", kind="User"), comment("d", login="sophia-review", kind="Bot"),
-                    comment("e", login="sophia[bot]", kind="Bot"),
+                    comment("c", login="renovate[bot]", kind="User"), comment("d", login="coderabbitai", kind="Bot"),
+                    comment("e", login="coderabbitai[bot]", kind="Bot"),
                     comment("f", login="copilot-pull-request-reviewer", kind="Bot"),
                     comment("g", login="claude", kind="Bot"),
                     comment("h", login="github-advanced-security", kind="Bot")]

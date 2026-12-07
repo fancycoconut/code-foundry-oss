@@ -1,6 +1,7 @@
 """Entry points behind bin/factory-*. JSON on stdout, errors on stderr, non-zero exit on failure."""
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -52,14 +53,23 @@ def _selected(current: dict, keys: list[str]):
 def _list_entry(run: dict) -> dict:
     source = run.get("source") or {}
     return {**{key: run.get(key) for key in ("run_id", "repo", "stage", "status", "updated_at")},
-            "source": {key: source.get(key) for key in ("type", "id", "title")}}
+            "source": {key: source.get(key) for key in ("type", "id", "title")},
+            "followup_pending": bool((run.get("closeout") or {}).get("followup_pending"))}
+
+
+def _absolute_repo(spelling: str) -> str:
+    # a POSIX-style /c/x or /x is already absolute to state.same_checkout, even where os.path says otherwise
+    path = os.path.expanduser(spelling)
+    return path if path.startswith("/") else os.path.abspath(path)
 
 
 def _matches(run: dict, statuses: list[str] | None, source_id: str | None, pr_number: int | None,
-             delivered: bool) -> bool:
+             delivered: bool, repo: str | None) -> bool:
     if delivered and not state.comment_posted(run):
         return False
     if statuses and run.get("status") not in statuses:
+        return False
+    if repo is not None and not state.same_checkout(run, repo):
         return False
     if source_id is not None and (run.get("source") or {}).get("id") != source_id:
         return False
@@ -166,6 +176,7 @@ def state_main(argv=None) -> int:
     listing = sub.add_parser("list")
     listing.add_argument("--status", action="append", help="repeat to match any of several")
     listing.add_argument("--source-id", help="e.g. #12 or PROJ-1")
+    listing.add_argument("--repo", help="target repo path (relative paths resolve against the cwd); matches origin_repo, else repo; drops runs it can't place")
     listing.add_argument("--pr", type=int, help="PR number")
     listing.add_argument("--delivered", action="store_true", help="only runs whose result comment was posted")
     path = sub.add_parser("path")
@@ -229,7 +240,8 @@ def state_main(argv=None) -> int:
             _print({"ok": True, "key": args.key, **appended})
         elif args.cmd == "list":
             _print([_list_entry(run) for run in state.all_runs()
-                    if _matches(run, args.status, args.source_id, args.pr, args.delivered)])
+                    if _matches(run, args.status, args.source_id, args.pr, args.delivered,
+                              args.repo and _absolute_repo(args.repo))])
         elif args.cmd == "path":
             print(state.run_dir(args.run_id))
         elif args.cmd == "wait":
@@ -273,12 +285,12 @@ def state_main(argv=None) -> int:
     return 0
 
 
-def _with_skills_version(data):
-    """Usage data stamped with the skills version installed now: stage files are read as each stage runs."""
-    if not isinstance(data, dict) or "skills_version" in data:
+def _with_factory_version(data):
+    """Usage data stamped with the factory version installed now: stage files are read as each stage runs."""
+    if not isinstance(data, dict) or "factory_version" in data or "skills_version" in data:
         return data
-    version = install.installed_skill_version()
-    return {**data, "skills_version": version} if version else data
+    version = install.installed_factory_version()
+    return {**data, "factory_version": version} if version else data
 
 
 def event_main(argv=None) -> int:
@@ -294,7 +306,7 @@ def event_main(argv=None) -> int:
     try:
         data = _read_json(args.data_file) if args.data_file else json.loads(args.data)
         if args.kind == "usage":
-            data = _with_skills_version(data)
+            data = _with_factory_version(data)
         sinks = ["jsonl", "html"]
         if args.repo:
             sinks = cfg.load_config(Path(args.repo)).get("observability", {}).get("sinks", sinks)
@@ -419,8 +431,7 @@ def _screenshots_ui(args) -> int:
     except (cfg.ConfigError, subprocess.CalledProcessError) as error:
         print(f"factory-screenshots: {getattr(error, 'stderr', '') or error}", file=sys.stderr)
         return 2
-    patterns = conf.get("screenshots", {}).get("paths", [])
-    _print({"enabled": screenshots.enabled(conf), "ui_files": screenshots.ui_files(files, patterns)})
+    _print({"enabled": screenshots.enabled(conf), "ui_files": screenshots.ui_files(files, screenshots.ui_patterns(conf))})
     return 0
 
 
@@ -531,33 +542,69 @@ def dashboard_main(argv=None) -> int:
     print(dashboard.render_to_file(Path(args.out) if args.out else None, limit=0 if args.all else dashboard.DEFAULT_LIMIT))
     return 0
 
+def _publish_status(publish, args) -> dict:
+    return publish.status()
+
+
+def _publish_config(publish, args) -> dict:
+    publish.save_settings(url=args.url, machine=args.machine, kind=args.kind, page_sha=args.page_sha)
+    return publish.status()
+
+
+def _publish_build(publish, args) -> dict:
+    return publish.build()
+
+
+def _json_object(text: str, what: str) -> dict:
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError(f"{what} must be a JSON object")
+    return data
+
+
+def _written_versions(text: str | None) -> list[int]:
+    if not text:
+        raise ValueError("--written needs --versions")
+    results = _json_object(text, "--versions").get("results")
+    if not isinstance(results, list) or not all(isinstance(r, dict) and "version" in r for r in results):
+        raise ValueError('--versions must look like {"results": [{"version": 1}]}')
+    return [r["version"] for r in results]
+
+
+def _publish_record(publish, args) -> dict:
+    source = Path(args.written or args.rebuild)
+    data = _json_object(source.read_text(encoding="utf-8"), str(source))
+    if args.rebuild:
+        return {"record": publish.record_summary(publish.rebuild_record(data))}
+    record = publish.record_written(data, _written_versions(args.versions))
+    return {"record": publish.record_summary(record)}
+
+
 def publish_main(argv=None) -> int:
     from . import publish
     parser = argparse.ArgumentParser(prog="factory-publish",
                                      description="Prepare this machine's runs for the Code Foundry Insights artifact.")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("status", help="machine name, artifact URL and whether the page changed since it was published")
+    status = sub.add_parser("status", help="machine name, artifact URL and whether the page changed since it was published")
+    status.set_defaults(handler=_publish_status)
     conf = sub.add_parser("config", help="save this machine's publish settings in ~/.factory/publish.json")
     conf.add_argument("--url", help="the artifact's claude.ai URL")
     conf.add_argument("--machine", help="this machine's name in the artifact (default: hostname)")
     conf.add_argument("--kind", choices=publish.KINDS, help="shown as 🏠 or 💼 next to the machine")
     conf.add_argument("--page-sha", help="record the page version just published")
-    build = sub.add_parser("build", help="write this machine's documents and the batches that store them")
-    build.add_argument("--remote", help="directory an ArtifactData read of this machine's documents was saved to")
-    build.add_argument("--versions", help='JSON file of {"collection/doc_id": version} from that read')
+    conf.set_defaults(handler=_publish_config)
+    build = sub.add_parser("build", help="write the db_write batches for what changed since the last recorded publish")
+    build.set_defaults(handler=_publish_build)
+    record = sub.add_parser("record", help="save what the database holds in the local publish record")
+    source = record.add_mutually_exclusive_group(required=True)
+    source.add_argument("--written", help="batch file that db_write accepted")
+    source.add_argument("--rebuild", help='JSON file of {"runs": [...], "machines": [...]} ids, versions and times from db_query')
+    record.add_argument("--versions", help="with --written: the JSON db_write returned")
+    record.set_defaults(handler=_publish_record)
     args = parser.parse_args(argv)
     try:
-        if args.command == "status":
-            _print(publish.status())
-        elif args.command == "config":
-            publish.save_settings(url=args.url, machine=args.machine, kind=args.kind, page_sha=args.page_sha)
-            _print(publish.status())
-        else:
-            versions = json.loads(Path(args.versions).read_text(encoding="utf-8")) if args.versions else {}
-            if not isinstance(versions, dict):
-                raise ValueError("--versions must be a JSON object")
-            _print(publish.build(Path(args.remote) if args.remote else None, versions))
-    except (OSError, ValueError, cfg.ConfigError) as error:
+        _print(args.handler(publish, args))
+    except (OSError, ValueError, KeyError, cfg.ConfigError) as error:
         print(f"factory-publish: {error}", file=sys.stderr)
         return 1
     return 0

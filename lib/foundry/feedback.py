@@ -12,7 +12,7 @@ PR_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/pull/(\d+)")
 
 # Bots whose comments are code review. GraphQL gives a Bot's login without the `[bot]` suffix that REST adds.
 # github-actions is left out: any workflow can post as it.
-REVIEW_BOTS = {"sophia", "sophia-review", "copilot-pull-request-reviewer", "coderabbitai", "claude",
+REVIEW_BOTS = {"copilot-pull-request-reviewer", "coderabbitai", "claude",
                "github-advanced-security"}
 FACTORY_PREFIX = "code-foundry:"
 # Earlier comments sent per thread: the opening one and the latest. Any left out are counted in `omitted`.

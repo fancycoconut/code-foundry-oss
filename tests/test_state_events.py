@@ -33,14 +33,14 @@ class SkillsVersionTests(unittest.TestCase):
             self.assertEqual(cli.event_main([run_id, "build", kind, "--data", data]), 0)
         return json.loads(out.getvalue())["data"]
 
-    def test_new_run_records_the_installed_skills_version(self):
-        self.assertEqual(state.load(self.new_run_id())["skills_version"], "abc123")
+    def test_new_run_records_the_installed_factory_version(self):
+        self.assertEqual(state.load(self.new_run_id())["factory_version"], "abc123")
 
     def test_usage_event_gets_the_version_installed_now_not_the_runs(self):
         run_id = self.new_run_id()
         self.version_file.write_text("def456\n", encoding="utf-8")
-        self.assertEqual(self.emitted_data(run_id, "usage"), {"role": "builder", "skills_version": "def456"})
-        self.assertEqual(state.load(run_id)["skills_version"], "abc123")
+        self.assertEqual(self.emitted_data(run_id, "usage"), {"role": "builder", "factory_version": "def456"})
+        self.assertEqual(state.load(run_id)["factory_version"], "abc123")
 
     def test_usage_event_omits_an_unreadable_version_despite_the_runs(self):
         run_id = self.new_run_id()
@@ -53,6 +53,10 @@ class SkillsVersionTests(unittest.TestCase):
     def test_explicit_version_in_data_is_kept(self):
         data = self.emitted_data(self.new_run_id(), "usage", '{"skills_version": "mine"}')
         self.assertEqual(data, {"skills_version": "mine"})
+
+    def test_explicit_factory_version_in_data_is_kept(self):
+        data = self.emitted_data(self.new_run_id(), "usage", '{"factory_version": "mine"}')
+        self.assertEqual(data, {"factory_version": "mine"})
 
 
 class StateTests(unittest.TestCase):
@@ -342,6 +346,31 @@ class StateTests(unittest.TestCase):
         del run["qa"]
         self.assertIn("<h4>QA concerns</h4><span class=none>None</span>", dashboard.render([run]))
 
+    def feedback_page(self, **item):
+        run = state.new_run("jira", f"PROJ-{uuid.uuid4().hex[:8]}", "/repo")
+        run["feedback"] = {"items": [{"kind": "change", "summary": "s", "reply": "code-foundry: ok", **item}]}
+        return dashboard.render([run])
+
+    def test_dashboard_shows_posted_and_pending_replies_without_copy(self):
+        for status, label in (("posted", "Posted"), ("pending-review", "Pending review")):
+            with self.subTest(status=status):
+                page = self.feedback_page(reply_status=status)
+                self.assertIn(f"<div class=muted>{label}</div><blockquote>code-foundry: ok", page)
+                self.assertNotIn("Copy reply</button>", page)
+
+    def test_dashboard_offers_copy_for_draft_and_legacy_replies(self):
+        for item in ({"reply_status": "draft"}, {}):
+            with self.subTest(item=item):
+                page = self.feedback_page(**item)
+                self.assertIn("<div class=muted>Draft</div>", page)
+                self.assertIn("Copy reply</button>", page)
+        self.assertNotIn("Replies are drafted", page)
+
+    def test_dashboard_shows_unknown_reply_status_without_copy(self):
+        page = self.feedback_page(reply_status="sent<")
+        self.assertIn("<div class=muted>sent&lt;</div><blockquote>code-foundry: ok", page)
+        self.assertNotIn("Copy reply</button>", page)
+
     def test_dashboard_renders_empty(self):
         self.assertIn("No runs yet", dashboard.render([]))
 
@@ -460,6 +489,19 @@ class InsightsDashboardTests(unittest.TestCase):
         self.assertIn("<b>–</b><span><span class=ico aria-hidden=true>💲</span> Est. cost", page)
         self.assertIn("Cost: unpriced", page)
 
+    def test_factory_version_line_shortens_a_sha_and_keeps_dirty(self):
+        run = self.done_run()
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        events.emit(run["run_id"], "usage", "build", {"tokens": 1200, "factory_version": f"{sha}-dirty"})
+        page = dashboard.render([state.load(run["run_id"])])
+        self.assertIn("Factory version: 0123456-dirty 1 agent · 1,200 tokens", page)
+        self.assertNotIn(sha, page)
+
+    def test_cost_tooltip_lists_only_the_top_factory_versions(self):
+        by_version = {f"v{n}": {"tokens": n} for n in range(1, 8)}
+        text = dashboard._top_versions_text(by_version)
+        self.assertEqual(text, "v7 7, v6 6, v5 5, v4 4, v3 3, +2 more")
+
     def test_priced_usage_shows_a_cost(self):
         run = self.done_run()
         events.emit(run["run_id"], "usage", "build", {"model": "opus", "tokens": 2_000_000})
@@ -468,15 +510,17 @@ class InsightsDashboardTests(unittest.TestCase):
         self.assertIn("<b>$3.00</b>", page)
         self.assertIn("Cost: $3.00 (estimated)", page)
 
-    def test_unmeasured_agents_are_shown_beside_the_cost(self):
+    def test_unmeasured_agents_are_counted_in_the_cost_tile_title(self):
         run = self.done_run()
         events.emit(run["run_id"], "usage", "verify", {"role": "qa"})
         page = dashboard.render([state.load(run["run_id"])])
-        self.assertIn("<b>– (1 unmeasured)</b>", page)
+        self.assertIn("<b>–</b><span><span class=ico aria-hidden=true>💲</span> Est. cost", page)
+        self.assertIn("Unmeasured agents, left out of the cost: 1", page)
         self.assertIn("Cost: unpriced · 1 unmeasured", page)
         events.emit(run["run_id"], "usage", "build", {"role": "builder", "cost_usd": 1.23})
         page = dashboard.render([state.load(run["run_id"])])
-        self.assertIn("<b>$1.23 + 1 unmeasured</b>", page)
+        self.assertIn("<b>$1.23</b><span><span class=ico aria-hidden=true>💲</span> Est. cost", page)
+        self.assertIn("Unmeasured agents, left out of the cost: 1", page)
         self.assertIn("Cost: $1.23 (reported) · 1 unmeasured", page)
 
     def test_unmeasured_is_not_mentioned_when_there_is_none(self):

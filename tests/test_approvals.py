@@ -40,6 +40,17 @@ class DecisionStateTests(unittest.TestCase):
         self.assertIsNone(state.pending_gate(run))
         self.assertEqual(state.latest_decision(run)["decision"], "approved")
 
+    def test_a_plan_pause_for_open_questions_after_a_proceed_is_pending(self):
+        rid = paused_run()
+        run = state.load(rid)
+        question_gate = {"stage": "plan", "decision": "pause", "why": "open questions", "level": "medium",
+                         "reasons": ["touches auth"], "open_questions": ["Which order?"]}
+        run["gates"] = [{"stage": "plan", "decision": "proceed", "why": "medium risk", "level": "medium"}, question_gate]
+        state.save(run)
+        run = state.load(rid)
+        self.assertEqual(state.pending_gate(run), question_gate)
+        self.assertEqual(state.gate_questions(run, question_gate), ["Which order?"])
+
     def test_cannot_decide_twice_or_decide_a_running_run(self):
         rid = paused_run()
         state.record_decision(rid, "rejected", by="user", via="ui")
@@ -329,6 +340,19 @@ class DecisionImpactTests(unittest.TestCase):
         self.assertEqual(self.impact("ship", {"ship": {"level": "very-low"}}, {"status": "failed"})["label"], "medium")
         self.assertEqual(self.impact("ship", None, {"status": "failed"})["label"], "medium")
 
+    def test_feedback_pause_blocked_by_ci_is_a_ci_failure(self):
+        self.assertEqual(
+            self.impact("feedback", None, {"status": "blocked"}),
+            {"label": "medium", "level": None, "source": "CI failure"},
+        )
+        self.assertEqual(self.impact("feedback", {"plan": {"level": "low"}}, {"status": "blocked"})["label"], "medium")
+
+    def test_ship_pause_blocked_by_ci_is_a_ci_failure(self):
+        self.assertEqual(
+            self.impact("ship", None, {"status": "blocked"}),
+            {"label": "medium", "level": None, "source": "CI failure"},
+        )
+
     def test_no_rating_outside_ci_failure_means_no_chip(self):
         run, gate = card_run("ship")
         self.assertIsNone(approvals.decision_impact(run, gate))
@@ -429,6 +453,28 @@ class ConciseCardTests(unittest.TestCase):
         run, gate = card_run("verify", ci={"runs": [{"summary": "tests red"}]})
         card = approvals._card(run, gate, "t")
         self.assertIn("<div class=context><b>Last CI failure:</b> tests red</div>", card)
+
+    def test_feedback_ci_failure_pause_shows_ci_commands_and_failure_context(self):
+        run, gate = card_run("feedback", ci={"status": "failed", "runs": [{"summary": "tests red"}]})
+        card = approvals._card(run, gate, "t")
+        detail = more_detail(card)
+        self.assertIn("/factory resume r-1 --rerun-ci</code>", detail)
+        self.assertIn("/factory resume r-1 --approve --skip-ci</code>", detail)
+        self.assertIn("<div class=context><b>Last CI failure:</b> tests red</div>", card)
+
+    def test_feedback_blocked_ci_pause_shows_ci_commands_and_context(self):
+        run, gate = card_run("feedback", ci={"status": "blocked", "runs": [{"summary": "billing"}]})
+        card = approvals._card(run, gate, "t")
+        self.assertIn("--rerun-ci", card)
+        self.assertIn("<div class=context><b>Last CI failure:</b> billing</div>", card)
+
+    def test_feedback_open_questions_pause_has_no_ci_options_or_context(self):
+        run, gate = card_run("feedback", ci={"status": "passed", "runs": [{"summary": "old red"}]})
+        card = approvals._card(run, gate, "t")
+        self.assertNotIn("--rerun-ci", card)
+        self.assertNotIn("--skip-ci", card)
+        self.assertNotIn("<div class=context>", card)
+        self.assertNotIn("old red", card)
 
 
 class ServerTests(unittest.TestCase):

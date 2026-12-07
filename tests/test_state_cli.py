@@ -160,8 +160,21 @@ class StateCliTests(unittest.TestCase):
         run["source"].update(url="https://x/PROJ-1", acceptance_criteria=["sorted"])
         state.save(run)
         [entry] = self.reply("list")
-        self.assertEqual(set(entry), {"run_id", "repo", "stage", "status", "updated_at", "source"})
+        self.assertEqual(set(entry), {"run_id", "repo", "stage", "status", "updated_at", "source", "followup_pending"})
         self.assertEqual(entry["source"], {"type": "jira", "id": "PROJ-1", "title": "Order sort"})
+
+    def test_list_flags_a_pending_followup(self):
+        pending = self.run_with("#1", "done")
+        run = state.load(pending)
+        run["closeout"] = {"followup_pending": {"pr_number": 7}}
+        state.save(run)
+        cleared = self.run_with("#2", "done")
+        run = state.load(cleared)
+        run["closeout"] = {"followup_pending": None}
+        state.save(run)
+        plain = self.run_with("#3", "done")
+        flags = {e["run_id"]: e["followup_pending"] for e in self.reply("list")}
+        self.assertEqual(flags, {pending: True, cleared: False, plain: False})
 
     def test_list_status_filter_is_repeatable(self):
         running, paused = self.run_with("#1", "running"), self.run_with("#2", "paused")
@@ -181,6 +194,46 @@ class StateCliTests(unittest.TestCase):
         self.run_with("#2", "in-review", {"number": 13})
         self.run_with("#3", "running")
         self.assertEqual(self.listed_ids("--pr", "12"), {shipped})
+
+    def run_in(self, item: str, repo: str, origin_repo: str | None = None, pr: dict | None = None) -> str:
+        run = state.new_run("github-issues", item, repo)
+        run.update(pr=pr)
+        if origin_repo:
+            run["origin_repo"] = origin_repo
+        state.save(run)
+        return run["run_id"]
+
+    def test_list_repo_matches_origin_repo_not_the_worktree(self):
+        mine = self.run_in("#1", "/work/wt-1", "/code/app")
+        self.run_in("#2", "/work/wt-2", "/code/other")
+        self.assertEqual(self.listed_ids("--repo", "/code/app"), {mine})
+
+    def test_list_repo_falls_back_to_repo_without_origin_repo(self):
+        old = self.run_in("#1", "/code/app")
+        self.run_in("#2", "/code/other")
+        self.assertEqual(self.listed_ids("--repo", "/code/app"), {old})
+
+    def test_list_repo_combines_with_pr_and_source_id(self):
+        shipped = self.run_in("#1", "/wt/1", "/code/app", {"number": 12})
+        self.run_in("#2", "/wt/2", "/code/app", {"number": 13})
+        self.run_in("#4", "/wt/3", "/code/other", {"number": 12})
+        self.assertEqual(self.listed_ids("--repo", "/code/app", "--pr", "12"), {shipped})
+        self.assertEqual(self.listed_ids("--repo", "/code/app", "--source-id", "#1"), {shipped})
+        self.assertEqual(self.listed_ids("--repo", "/code/other", "--source-id", "#1"), set())
+
+    def test_list_repo_resolves_a_relative_path_against_the_cwd(self):
+        mine = self.run_in("#1", "/work/wt-1", os.getcwd())
+        self.run_in("#2", "/work/wt-2", "/code/other")
+        self.assertEqual(self.listed_ids("--repo", "."), {mine})
+
+    def test_same_checkout_ignores_trailing_slash(self):
+        run = {"repo": "/wt", "origin_repo": "/code/app"}
+        self.assertTrue(state.same_checkout(run, "/code/app/"))
+        self.assertFalse(state.same_checkout(run, "/wt"))
+
+    @unittest.skipUnless(os.name == "nt", "Git Bash spelling only differs on Windows")
+    def test_same_checkout_ignores_git_bash_spelling(self):
+        self.assertTrue(state.same_checkout({"repo": "C:/code/app"}, "/c/code/app"))
 
     def run_with_delivery(self, item: str, comment_status: str | None) -> str:
         run = state.new_run("github-issues", item, "/repo")

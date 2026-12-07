@@ -1,4 +1,6 @@
 """Run a command so that giving up on it also stops everything it started."""
+import ctypes
+import functools
 import locale
 import os
 import signal
@@ -18,7 +20,9 @@ def run_logged(command: str | list[str], timeout: float, **options) -> tuple[int
 
 def run_captured(command: str | list[str], timeout: float, **options) -> tuple[int, str]:
     """Run `command` and return its exit code and combined stdout and stderr. A timeout (subprocess.TimeoutExpired,
-    with the partial output as its `output`) or an interruption kills its whole process tree. `options` go to Popen."""
+    with the partial output as its `output`) or an interruption kills its whole process tree, even descendants whose
+    parents have exited. On POSIX, a descendant that starts its own session (setsid, daemons) is not killed.
+    `options` go to Popen."""
     if os.name != "nt":
         options["start_new_session"] = True  # its own process group, which we can kill as a whole
     # A file, not pipes: a process left behind would keep a pipe open and block us past the timeout (Windows).
@@ -32,12 +36,54 @@ def run_captured(command: str | list[str], timeout: float, **options) -> tuple[i
 
 
 def _wait_or_kill_tree(command: str | list[str], timeout: float, **options) -> int:
-    with _exit_on_termination(), subprocess.Popen(command, **options) as process:
+    with _exit_on_termination(), subprocess.Popen(command, **options) as process, _job_for(process) as job:
         try:
             return process.wait(timeout)
         except BaseException:  # includes KeyboardInterrupt: Ctrl+C doesn't reach the new session
-            _kill_tree(process)
+            _kill_tree(process, job)
             raise
+
+
+@contextmanager
+def _job_for(process: subprocess.Popen) -> Iterator[int | None]:
+    """On Windows, a Job Object holding `process` and all it starts, which can be killed even after the parents
+    have exited. None elsewhere, or when no job could be made."""
+    job = _new_job(process) if os.name == "nt" else None
+    try:
+        yield job
+    finally:
+        if job is not None:
+            _kernel32().CloseHandle(job)
+
+
+@functools.cache
+def _kernel32():
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = ctypes.c_void_p
+    kernel32.CreateJobObjectW.argtypes, kernel32.CreateJobObjectW.restype = [handle, ctypes.c_wchar_p], handle
+    kernel32.AssignProcessToJobObject.argtypes = [handle, handle]
+    kernel32.AssignProcessToJobObject.restype = ctypes.c_int
+    kernel32.TerminateJobObject.argtypes, kernel32.TerminateJobObject.restype = [handle, ctypes.c_uint], ctypes.c_int
+    kernel32.CloseHandle.argtypes, kernel32.CloseHandle.restype = [handle], ctypes.c_int
+    return kernel32
+
+
+def _new_job(process: subprocess.Popen) -> int | None:
+    """Any failure gives None, so the caller falls back to taskkill: the process is already running, and an
+    exception here would leave Popen's context waiting for it without a timeout."""
+    try:
+        kernel32 = _kernel32()
+        job = kernel32.CreateJobObjectW(None, None)
+        if job is None:
+            return None
+        # Popen has no public way to get its Windows process handle.
+        # Popen can't start a process suspended, so a grandchild spawned before this assignment escapes the job.
+        if kernel32.AssignProcessToJobObject(job, int(process._handle)):
+            return job
+        kernel32.CloseHandle(job)
+    except Exception:
+        pass
+    return None
 
 
 @contextmanager
@@ -76,7 +122,10 @@ def _decode(output: bytes) -> str:
         return output.decode(locale.getpreferredencoding(False), errors="replace")
 
 
-def _kill_tree(process: subprocess.Popen) -> None:
+def _kill_tree(process: subprocess.Popen, job: int | None) -> None:
+    if job is not None and _kernel32().TerminateJobObject(job, 1):
+        process.kill()  # reaped by Popen's context
+        return
     if os.name == "nt":
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
     else:

@@ -11,6 +11,8 @@ REFERENCE = re.compile(r"`(\.\./[^`\s]+|[^`\s]+\.md)`")
 # These name the retired skills on purpose: sync.sh removes them.
 MAY_NAME_RETIRED = ("sync.sh", "tests/test_skill_layout.py")
 
+SYNC_SCRIPT = ROOT / "sync.sh"
+
 
 def stage_text(stage: str) -> str:
     return (STAGES_DIR / f"{stage}.md").read_text(encoding="utf-8")
@@ -82,6 +84,18 @@ class FixerReuseTests(unittest.TestCase):
                 self.assertIsNone(continues_fixer.search(stage_text(stage)))
 
 
+class ReviewOutcomesKeptTests(unittest.TestCase):
+    def test_verify_records_the_reviewed_head_and_never_replaces_stored_results(self):
+        verify = stage_text("verify")
+        for text in ("review.reviewed_head", "rev-parse HEAD", "never replace what is stored"):
+            with self.subTest(text=text):
+                self.assertIn(text, verify)
+
+    def test_state_schema_documents_reviewed_head(self):
+        schema = (ROOT / "skills" / "factory-shared" / "state-schema.md").read_text(encoding="utf-8")
+        self.assertIn("reviewed_head", schema)
+
+
 class UsageEventTests(unittest.TestCase):
     def test_usage_waits_for_a_background_agents_task_notification(self):
         roles = (ROOT / "skills" / "factory-shared" / "roles.md").read_text(encoding="utf-8")
@@ -90,6 +104,23 @@ class UsageEventTests(unittest.TestCase):
             "emitting the event, and copy them from there.",
             roles,
         )
+
+    def test_plan_records_a_pause_entry_for_open_questions(self):
+        step = stage_text("plan").split("6. **Decide.**")[1]
+        self.assertIn('"decision":"pause","why":"open questions","level":<level>,"reasons":<reasons>,"open_questions"', step)
+        self.assertIn("If the step 4 gate decision wasn't `pause`", step)
+        self.assertIn("add no entry", step)
+        self.assertIn("as well as that entry, not in place of it", step)
+
+
+class SourceVersionTests(unittest.TestCase):
+    def test_version_covers_skills_and_agents(self):
+        self.assertIn("status --porcelain -- skills agents", SYNC_SCRIPT.read_text(encoding="utf-8"))
+
+    def test_version_is_written_after_the_agents_are_installed(self):
+        script = SYNC_SCRIPT.read_text(encoding="utf-8")
+        agents_loop = script.index("/agents/foundry-*.md; do")
+        self.assertGreater(script.index("|| write_source_version"), agents_loop)
 
 
 if __name__ == "__main__":

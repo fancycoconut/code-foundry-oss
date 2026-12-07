@@ -30,7 +30,7 @@ factory-event <run> <stage> usage --repo <worktree> --data '{"role": "builder", 
 - `model`, `model_source`: the role's `model` with `"config"` when it's set, otherwise the agent's frontmatter model with `"agent"`.
 - `tokens`, `tool_uses`, `duration_ms`: copy the numbers **exactly** from the Agent tool's result (its total tokens, tool uses and duration), or for a continued agent, from that round's result. A background role agent's hand-back message has no usage numbers: wait for its task notification before emitting the event, and copy them from there. Leave a key out only when no result or notification shows it. Never estimate or round. `factory-insights` counts an event with neither `tokens` nor `cost_usd` as unmeasured.
 - `cost_usd`: only if the Agent result reports a cost. Never work one out yourself: `factory-insights` estimates cost from `[insights] prices`, or shows it as unpriced.
-- `skills_version`: `factory-event` adds it itself, so never set it.
+- `factory_version`: `factory-event` adds it itself, so never set it. (Older events carry it as `skills_version`.)
 
 `factory-insights` and the dashboard read these events. They carry no prompt or reply text.
 
@@ -38,7 +38,7 @@ factory-event <run> <stage> usage --repo <worktree> --data '{"role": "builder", 
 Inputs: the source item (title, description, acceptance criteria), the repo path, and the base branch.
 ```json
 {"summary": "…", "steps": ["…"], "files": ["predicted/path.cs"], "tests": ["spec to add"],
- "touchpoints": [{"kind": "di", "what": "register IS3Client in Autofac module X"}],
+ "touchpoints": [{"kind": "di", "what": "register IS3Client in DI module X"}],
  "placeholders": [{"file": "…", "what": "…"}], "open_questions": ["…"],
  "deliverable": {"kind": "comment", "text": "…", "outcome": "complete|partial", "unmet": ["…"]},
  "followups": [{"title": "…", "body": "…", "file": "…", "line": 1, "kind": "finding", "why_not_here": "outside-diff|large|public-api|migration|config|decision"}]}
@@ -56,7 +56,7 @@ Inputs: the plan and touchpoints from state, the branch, and the commit prefix m
 ```
 
 ## reviewer (one agent per configured review skill, launched in parallel)
-Inputs: the repo, the base and the branch (so it reads `git diff <base>...HEAD` itself), the acceptance criteria, and the name of the skill to apply. Report only: never post to GitHub, never edit files.
+Inputs: the repo, the base and the branch (so it reads `git diff <base>...HEAD` itself), the acceptance criteria, and the name of the skill to apply. Optionally a review range: when the factory passes `<from>..HEAD`, report findings only for changes in that range and use `<base>...HEAD` only as context. Report only: never post to GitHub, never edit files.
 ```json
 {"skill": "pr-review", "findings": [{"severity": "important|nit|pre_existing", "file": "…", "line": 1,
   "summary": "…", "failure_scenario": "…"}],
@@ -64,7 +64,7 @@ Inputs: the repo, the base and the branch (so it reads `git diff <base>...HEAD` 
 ```
 
 ## qa
-Inputs: the repo, the base, the branch, the source item key or URL, and the PR URL if there is one. Uses the existing read-only `qa-review` agent. The factory also tells QA how much of its Broader review section to skip, based on the reviewers launched in this run (rule: `../factory/stages/verify.md` step 4).
+Inputs: the repo, the base, the branch, the source item key or URL, and the PR URL if there is one. Optionally a review range: when the factory passes `<from>..HEAD`, check only changes in that range and use `<base>...HEAD` only as context. Uses the existing read-only `qa-review` agent. The factory also tells QA how much of its Broader review section to skip, based on the reviewers launched in this run (rule: `../factory/stages/verify.md` step 4).
 
 If the configured agent isn't installed (it isn't among the Agent tool's available agent types, or launching it fails with an "agent type not found" error), skip QA: don't pause, ask, fail the stage, retry or substitute another agent. Record it in `unverified` (verify.md step 4), and don't emit a `usage` event or run `factory-state limit`. This applies only to the `qa` role and only to a missing agent. Usage limits and every other error follow the rules above, including Limits.
 ```json

@@ -95,6 +95,20 @@ class RunDocTests(PublishTestCase):
             doc = publish.run_doc(run, log, "m", {})
         self.assertEqual((doc["metrics"]["agents"], doc["metrics"]["unmeasured"]), (1, 1))
 
+    def test_doc_metrics_split_by_factory_version(self):
+        log = [{"kind": "usage", "stage": "build", "data": {"role": "builder", "tokens": 100, "factory_version": "abc1234"}},
+               {"kind": "usage", "stage": "verify", "data": {"role": "qa", "tokens": 50}}]
+        run = make_run()
+        with mock.patch("foundry.state.read_events", return_value=log):
+            doc = publish.run_doc(run, log, "m", {})
+        split = doc["metrics"]["by_factory_version"]
+        self.assertEqual(split["abc1234"], {"agents": 1, "tokens": 100})
+        self.assertEqual(split["unknown"], {"agents": 1, "tokens": 50})
+
+    def test_factory_versions_sharing_a_cut_key_are_summed(self):
+        split = {"v" * 40 + "a": {"agents": 1, "tokens": 10}, "v" * 40 + "b": {"agents": 2, "tokens": 5}}
+        self.assertEqual(publish._by_factory_version(split), {"v" * 40: {"agents": 3, "tokens": 15}})
+
     def test_long_text_is_cut(self):
         run = make_run(plan={"summary": "x" * 5000})
         self.assertEqual(len(publish.run_doc(run, [], "m", {})["plan_summary"]), publish.TEXT_LIMIT)
@@ -113,85 +127,180 @@ class RunDocTests(PublishTestCase):
         self.assertIsNone(publish.run_doc(run, [], "m", {})["abandoned"])
 
 
-class PlanTests(unittest.TestCase):
-    def test_unchanged_docs_are_skipped_and_existing_ones_pinned(self):
-        docs = {"runs/a": {"n": 1}, "runs/b": {"n": 2}, "runs/c": {"n": 3}}
-        remote = {"runs/a": {"n": 1}, "runs/b": {"n": 1}}
-        writes, unchanged = publish.plan_writes(docs, remote, {"runs/a": 4, "runs/b": 7})
-        self.assertEqual(unchanged, 1)
-        self.assertEqual([(w["doc_id"], w.get("if_version")) for w in writes], [("b", 7), ("c", None)])
+MACHINE = "Home-Desktop"
+MACHINE_PATH = f"machines/{MACHINE}"
 
-    def test_existing_doc_without_version_is_an_error(self):
-        with self.assertRaises(ValueError):
-            publish.plan_writes({"runs/a": {"n": 2}}, {"runs/a": {"n": 1}}, {})
 
-    def test_batches_hold_at_most_50_writes(self):
+def read_ops(result: dict) -> list[dict]:
+    return [op for batch in result["batches"] for op in json.loads(Path(batch).read_text(encoding="utf-8"))["ops"]]
+
+
+def publish_all(version=1) -> dict:
+    """Build and record every batch, as the skill does after db_write accepts it."""
+    result = publish.build()
+    for batch in result["batches"]:
+        ops = json.loads(Path(batch).read_text(encoding="utf-8"))
+        publish.record_written(ops, [version] * len(ops["ops"]))
+    return result
+
+
+class ChunkTests(unittest.TestCase):
+    def test_batches_hold_at_most_50_ops(self):
         writes = [{"data": {"i": i}} for i in range(120)]
         self.assertEqual([len(b) for b in publish.chunk(writes)], [50, 50, 20])
 
-    def test_batches_stay_under_the_size_limit(self):
-        writes = [{"data": {"s": "x" * 400_000}} for _ in range(3)]
+    def test_batches_stay_under_60_kb(self):
+        writes = [{"data": {"s": "x" * 25_000}} for _ in range(3)]
         self.assertEqual([len(b) for b in publish.chunk(writes)], [2, 1])
 
 
+class RecordTests(PublishTestCase):
+    def test_saved_record_loads_back(self):
+        record = {"machine": MACHINE, "published_at": "t", "docs": {}}
+        publish.save_record(record)
+        self.assertEqual(publish.load_record(), record)
+
+    def test_a_record_from_another_machine_name_is_ignored(self):
+        publish.save_record({"machine": "old-name", "published_at": "t", "docs": {}})
+        self.assertEqual(publish.load_record(), {})
+        self.assertIsNone(publish.status()["record"])
+
+    def test_written_batch_is_recorded_for_this_machine_only(self):
+        mine = {"machine": MACHINE, "published_at": "2026-01-01"}
+        batch = {"ops": [{"op": "set", "path": "runs/work--x", "data": {"machine": "work"}},
+                         {"op": "update", "path": "runs/work--y", "data": {"missing_locally": True}},
+                         {"op": "set", "path": MACHINE_PATH, "data": mine}]}
+        record = publish.record_written(batch, [1, 2, 3])
+        self.assertEqual(list(record["docs"]), [MACHINE_PATH])
+        self.assertEqual(record["published_at"], "2026-01-01")
+        self.assertEqual(publish.status()["record"], {"version": 3, "published_at": "2026-01-01", "docs": 1})
+
+    def test_update_keeps_the_hash_and_marks_the_run_missing(self):
+        path = f"runs/{MACHINE}--a"
+        publish.record_written({"ops": [{"op": "set", "path": path, "data": {"machine": MACHINE}}]}, [1])
+        before = publish.load_record()["docs"][path]
+        publish.record_written({"ops": [{"op": "update", "path": path, "data": {"missing_locally": True}}]}, [2])
+        self.assertEqual(publish.load_record()["docs"][path], {**before, "version": 2, "missing_locally": True})
+
+    def test_versions_must_match_the_ops(self):
+        with self.assertRaises(ValueError):
+            publish.record_written({"ops": [{"op": "set", "path": MACHINE_PATH, "data": {}}]}, [])
+
+    def test_rebuild_replaces_the_record_with_this_machines_documents(self):
+        publish.save_record({"machine": MACHINE, "published_at": "old", "docs": {"runs/stale": {}}})
+        dump = {"runs": [{"id": f"{MACHINE}--a", "version": 4}, {"id": "work--x", "version": 9}],
+                "machines": [{"id": MACHINE, "published_at": "new", "version": 7},
+                             {"id": "work", "published_at": "w", "version": 2}]}
+        record = publish.rebuild_record(dump)
+        self.assertEqual({p: e["version"] for p, e in record["docs"].items()},
+                         {f"runs/{MACHINE}--a": 4, MACHINE_PATH: 7})
+        self.assertEqual(record["published_at"], "new")
+
+    def test_after_a_rebuild_only_unmatched_documents_are_sent_again(self):
+        for item in ("1", "2", "3"):
+            make_run(item)
+        sent = {op["path"]: op["data"] for op in read_ops(publish.build()) if op["path"].startswith("runs/")}
+        current, outdated, too_large = sorted(sent)
+        found = [{"id": path.removeprefix("runs/"), "version": 5, "updated_at": sent[path]["updated_at"],
+                  "missing_locally": False} for path in (current, outdated)]
+        found[1]["updated_at"] = "earlier"
+        found.append({"id": too_large.removeprefix("runs/"), "version": 5})
+        publish.rebuild_record({"runs": found, "machines": [{"id": MACHINE, "version": 2, "published_at": "t"}]})
+        self.assertEqual({op["path"]: op.get("ifVersion") for op in read_ops(publish.build())},
+                         {outdated: 5, too_large: 5, MACHINE_PATH: 2})
+
+
 class BuildTests(PublishTestCase):
-    def test_build_writes_docs_and_batches(self):
+    def test_without_a_record_everything_is_set(self):
         make_run("1")
         make_run("2")
         result = publish.build()
-        self.assertEqual((result["machine"], result["runs"], result["writes"]), ("Home-Desktop", 2, 3))
-        batch = json.loads(Path(result["batches"][0]).read_text())
-        paths = sorted(f"{w['collection']}/{w['doc_id']}" for w in batch["writes"])
-        self.assertTrue(paths[0].startswith("machines/Home-Desktop"))
-        self.assertTrue(all(Path(w["file_path"]).is_file() for w in batch["writes"]))
-        self.assertTrue(all("if_version" not in w for w in batch["writes"]))
-        self.assertTrue(all("data" not in w for w in batch["writes"]))
+        self.assertEqual((result["machine"], result["runs"], result["writes"]), (MACHINE, 2, 3))
+        ops = read_ops(result)
+        self.assertEqual({op["op"] for op in ops}, {"set"})
+        self.assertTrue(all("ifVersion" not in op and op["data"]["machine"] == MACHINE for op in ops))
+        self.assertEqual(ops[-1]["path"], MACHINE_PATH)
 
-    def test_second_build_only_writes_changes_and_keeps_missing_runs(self):
-        run = make_run("1")
-        first = publish.build()
-        remote = self.home / "remote"
-        for entry in json.loads(Path(first["batches"][0]).read_text())["writes"]:
-            target = remote / entry["collection"] / f"{entry['doc_id']}.json"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(Path(entry["file_path"]).read_text())
-        machine_doc = remote / "machines" / "Home-Desktop.json"
-        machine_doc.write_text(json.dumps({**json.loads(machine_doc.read_text()), "published_at": "2026-01-01T00:00:00+00:00"}))
-        gone = remote / "runs" / "Home-Desktop--old-run.json"
-        gone.write_text(json.dumps({"machine": "Home-Desktop", "run_id": "old-run"}))
-        other = remote / "runs" / "work--x.json"
-        other.write_text(json.dumps({"machine": "work", "run_id": "x"}))
-        versions = {f"runs/{p.stem}": 1 for p in (remote / "runs").glob("*.json")}
-        versions[f"machines/Home-Desktop"] = 3
-        second = publish.build(remote, versions)
-        writes = json.loads(Path(second["batches"][0]).read_text())["writes"]
-        ids = {w["doc_id"]: w for w in writes}
-        self.assertEqual(second["unchanged"], 1)  # run 1 didn't change
-        self.assertNotIn(f"Home-Desktop--{run['run_id']}", ids)
-        self.assertNotIn("work--x", ids)  # another machine's docs are never touched
-        self.assertEqual(ids["Home-Desktop--old-run"]["if_version"], 1)
-        self.assertTrue(json.loads(Path(ids["Home-Desktop--old-run"]["file_path"]).read_text())["missing_locally"])
-        self.assertEqual(ids["Home-Desktop"]["if_version"], 3)
-
-    def test_already_flagged_runs_still_count_as_missing(self):
-        gone = self.home / "remote" / "runs" / "Home-Desktop--old-run.json"
-        gone.parent.mkdir(parents=True)
-        gone.write_text(json.dumps({"machine": "Home-Desktop", "run_id": "old-run", "missing_locally": True}))
-        result = publish.build(self.home / "remote", {"runs/Home-Desktop--old-run": 2})
-        self.assertEqual((result["missing_locally"], result["writes"]), (1, 1))  # only the machine doc is rewritten
-
-    def test_cli_build_prints_json(self):
+    def test_published_runs_are_skipped_and_the_publish_time_is_not_a_change(self):
         make_run("1")
-        out = io.StringIO()
-        with redirect_stdout(out):
-            self.assertEqual(cli.publish_main(["build"]), 0)
-        self.assertEqual(json.loads(out.getvalue())["runs"], 1)
+        publish_all()
+        with mock.patch("foundry.publish.now_iso", return_value="2099-01-01T00:00:00+00:00"):
+            result = publish.build()
+        self.assertEqual((result["writes"], result["unchanged"], result["batches"]), (0, 2, []))
 
-    def test_cli_rejects_a_bad_versions_file(self):
-        bad = self.home / "v.json"
-        bad.write_text("[]")
-        with redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
-            self.assertEqual(cli.publish_main(["build", "--versions", str(bad)]), 1)
+    def test_a_changed_run_is_pinned_and_takes_the_machine_doc_with_it(self):
+        run = make_run("1")
+        publish_all(version=3)
+        run["branch"] = "other"
+        state.save(run)
+        ops = read_ops(publish.build())
+        self.assertEqual([(op["path"], op["ifVersion"]) for op in ops],
+                         [(f"runs/{MACHINE}--{run['run_id']}", 3), (MACHINE_PATH, 3)])
+
+    def test_a_missing_run_is_only_marked(self):
+        run = make_run("1")
+        publish_all(version=5)
+        result = publish.build(runs=[])
+        mark = read_ops(result)[0]
+        self.assertEqual(mark, {"op": "update", "path": f"runs/{MACHINE}--{run['run_id']}",
+                                "data": {"missing_locally": True}, "ifVersion": 5})
+        self.assertEqual(result["missing_locally"], 1)
+
+    def test_an_already_marked_run_is_not_written_again_until_it_returns(self):
+        run = make_run("1")
+        publish_all()
+        for batch in publish.build(runs=[])["batches"]:
+            ops = json.loads(Path(batch).read_text(encoding="utf-8"))
+            publish.record_written(ops, [2] * len(ops["ops"]))
+        again = publish.build(runs=[])
+        self.assertEqual((again["missing_locally"], again["writes"]), (1, 0))
+        returned = read_ops(publish.build(runs=[run]))
+        self.assertFalse(returned[0]["data"]["missing_locally"])
+
+    def test_a_build_that_is_never_recorded_changes_nothing(self):
+        make_run("1")
+        first = publish.build()
+        second = publish.build()
+        self.assertEqual((first["writes"], second["writes"]), (2, 2))
+        self.assertEqual(publish.load_record(), {})
+
+    def test_size_is_reported_against_the_limit(self):
+        make_run("1")
+        small = publish.build()
+        self.assertEqual(small["bytes"], sum(len(json.dumps(op["data"])) for op in read_ops(small)))
+        self.assertFalse(small["over_limit"])
+        with mock.patch("foundry.publish.SIZE_LIMIT", small["bytes"] - 1):
+            self.assertTrue(publish.build()["over_limit"])
+        self.assertEqual(publish.SIZE_LIMIT, 60_000)
+
+
+class CliTests(PublishTestCase):
+    def run_cli(self, *argv) -> tuple[int, str]:
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch("sys.stderr", io.StringIO()):
+            code = cli.publish_main(list(argv))
+        return code, out.getvalue()
+
+    def test_build_then_record_written(self):
+        make_run("1")
+        code, out = self.run_cli("build")
+        self.assertEqual((code, json.loads(out)["runs"]), (0, 1))
+        versions = json.dumps({"results": [{"version": 1}, {"version": 1}]})
+        code, out = self.run_cli("record", "--written", json.loads(out)["batches"][0], "--versions", versions)
+        self.assertEqual((code, json.loads(out)["record"]["docs"]), (0, 2))
+
+    def test_record_rebuild(self):
+        dump = self.home / "dump.json"
+        dump.write_text(json.dumps({"machines": [{"id": MACHINE, "data": {"machine": MACHINE}, "version": 2}]}))
+        code, out = self.run_cli("record", "--rebuild", str(dump))
+        self.assertEqual((code, json.loads(out)["record"]["version"]), (0, 2))
+
+    def test_record_rejects_bad_input(self):
+        batch = self.home / "batch.json"
+        batch.write_text(json.dumps({"ops": []}))
+        for versions in ([], ["--versions", "[]"], ["--versions", "{}"]):
+            with self.subTest(versions=versions):
+                self.assertEqual(self.run_cli("record", "--written", str(batch), *versions)[0], 1)
 
 
 class PageTests(unittest.TestCase):
@@ -200,6 +309,8 @@ class PageTests(unittest.TestCase):
         self.assertIn("<title>Code Foundry Insights</title>", page)
         self.assertNotIn("innerHTML", page)
         self.assertNotIn("<script src", page)
+        self.assertIn("by_factory_version ?? ", page)
+        self.assertIn("by_skills_version", page)
 
 
 if __name__ == "__main__":

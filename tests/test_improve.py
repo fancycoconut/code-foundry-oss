@@ -101,6 +101,12 @@ class PlanPauseTests(Isolated):
         self.make_run(gates=[MEDIUM_PAUSE, rejected()])
         self.assertNotIn("plan-pauses-approved", self.rules())
 
+    def test_an_open_questions_pause_keeps_the_risk_level(self):
+        proceed = {**MEDIUM_PAUSE, "decision": "proceed"}
+        questions = {**MEDIUM_PAUSE, "why": "open questions", "open_questions": ["Which order?"]}
+        self.make_runs(3, gates=[proceed, questions, approved()])
+        self.assertEqual(self.suggestion("plan-pauses-approved")["evidence"]["approved"], 3)
+
     def test_high_and_ship_pauses_do_not_count(self):
         high = {**MEDIUM_PAUSE, "level": "high"}
         ship = {**MEDIUM_PAUSE, "stage": "ship"}

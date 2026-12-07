@@ -131,6 +131,8 @@ def attention(run: dict, lv: dict) -> list[tuple[str, str]]:
         reasons.append(("failed", "failed"))
     if run.get("status") == LIMITED:
         reasons.append((LIMITED, limit_label(run)))
+    if followup_pending(run):
+        reasons.append(("followup", f"follow-up pending: run /factory status {run['run_id']} to file it"))
     if (run.get("pr") or {}).get("url") and pr_state(run, lv) == "open":
         checks = (lv.get("checks") or {}).get("status")
         if checks == "fail" or (not checks and (run.get("ci") or {}).get("status") == "failed"):
@@ -162,12 +164,16 @@ def has_worktree(run: dict) -> bool:
     return bool(run.get("repo")) and (_worktree_path(run["repo"]) / ".git").exists()
 
 
+def followup_pending(run: dict) -> bool:
+    return bool((run.get("closeout") or {}).get("followup_pending"))
+
+
 def cleanable(run: dict, lv: dict) -> bool:
     """Done with its worktree still a git worktree: safe for /factory clean. A run with a PR is only done once the PR is
     merged or closed. Without one, it's a dry run or a no-code run whose comment was posted."""
     has_pr = bool((run.get("pr") or {}).get("url"))
     finished = pr_state(run, lv) in ("merged", "closed") if has_pr else bool(run.get("dry_run")) or comment_posted(run)
-    return run.get("status") == "done" and finished and has_worktree(run)
+    return run.get("status") == "done" and finished and has_worktree(run) and not followup_pending(run)
 
 
 def load_live(runs: list[dict]) -> dict[str, dict]:
@@ -233,8 +239,7 @@ def _feedback_html(run: dict) -> str:
     rounds = {}
     for item in items:
         rounds.setdefault(item.get("round") or 1, []).append(item)
-    out = [f"<p class=muted>Replies are {_esc(fb.get('reply') or 'draft')}ed"
-           f"{': copy each one into its thread' if (fb.get('reply') or 'draft') == 'draft' else ''}.</p>"]
+    out = []
     for n in sorted(rounds, reverse=True):
         out.append(f"<h5>Round {_esc(n)}</h5><ul class=fb>")
         for item in rounds[n]:
@@ -242,14 +247,26 @@ def _feedback_html(run: dict) -> str:
             outcome = item.get("outcome") or ""
             commit = f" {item['commit']}" if item.get("commit") else ""
             reply = item.get("reply") or drafted.get(item.get("url") or "")
+            reply_html = _reply_html(reply, item.get("reply_status")) if reply else ""
             out.append(
                 f"<li><span class='chip k-{_esc(item.get('kind'))}'>{_esc(item.get('kind'))}</span> "
                 f"<b>{_esc(outcome)}{_esc(commit)}</b> <span class=muted>{_esc(where)}</span> "
                 + ext_link(item.get("url"), "thread ↗") + f"<div>{_esc(item.get('summary'))}</div>"
-                + (f"<blockquote>{_esc(reply)}</blockquote><button class=copy type=button data-copy='{_esc(reply)}'>"
-                   "Copy reply</button>" if reply else "") + "</li>")
+                + reply_html + "</li>")
         out.append("</ul>")
     return "".join(out)
+
+
+REPLY_LABELS = {"posted": "Posted", "pending-review": "Pending review", "draft": "Draft"}
+
+
+def _reply_html(reply: str, status: str | None) -> str:
+    """The reply with its status label. Only a draft (or a legacy reply without a status) can be copied."""
+    label = REPLY_LABELS.get(status, status) if status else "Draft"
+    html = f"<div class=muted>{_esc(label)}</div><blockquote>{_esc(reply)}</blockquote>"
+    if status not in (None, "", "draft"):
+        return html
+    return html + f"<button class=copy type=button data-copy='{_esc(reply)}'>Copy reply</button>"
 
 
 def _followup_html(item: dict) -> str:
@@ -303,8 +320,30 @@ def _cost_tile(usage: dict) -> tuple[str, str]:
     why = f"Cost basis: {usage['cost_basis']}. Set [insights] prices in defaults.toml to estimate it"
     if not unmeasured:
         return value, why
-    value = f"{value} + {unmeasured} unmeasured" if cost is not None else f"{value} ({unmeasured} unmeasured)"
     return value, f"{why}. Unmeasured agents, left out of the cost: {unmeasured}"
+
+
+MAX_VERSIONS_SHOWN = 5
+
+
+def _short_version(version: str) -> str:
+    return re.sub(r"^([0-9a-f]{7})[0-9a-f]+", lambda m: m.group(1), version)
+
+
+def _agents_text(count: int) -> str:
+    return f"{count} agent" if count == 1 else f"{count} agents"
+
+
+def _versions_text(by_version: dict) -> str:
+    return " · ".join(f"{_short_version(version)} {_agents_text(bucket.get('agents', 0))} · {bucket.get('tokens', 0):,} tokens"
+                      for version, bucket in by_version.items()) or "none recorded"
+
+
+def _top_versions_text(by_version: dict) -> str:
+    ranked = sorted(by_version.items(), key=lambda item: item[1].get("tokens", 0), reverse=True)
+    shown = ", ".join(f"{_short_version(version)} {bucket.get('tokens', 0):,}"
+                      for version, bucket in ranked[:MAX_VERSIONS_SHOWN])
+    return f"{shown}, +{len(ranked) - MAX_VERSIONS_SHOWN} more" if len(ranked) > MAX_VERSIONS_SHOWN else shown
 
 
 def _hits_text(hits: dict) -> str:
@@ -326,6 +365,7 @@ def _insights_html(run: dict, prices: dict) -> str:
         f"Limited: {_clock(m.get('limited_seconds') or 0)} ({_hits_text(m.get('limit_hits') or {})})",
         f"Plan → ship risk: {levels + (' (escalated)' if m.get('escalated') else '') if levels else 'not rated'}",
         f"Agents: {usage.get('agents', 0)} · {usage.get('tokens', 0):,} tokens · {usage.get('tool_uses', 0)} tool uses",
+        f"Factory version: {_versions_text(usage.get('by_factory_version') or {})}",
         f"Cost: {_cost_text(usage)}",
     ]
     frozen = m.get("frozen_at")
@@ -377,6 +417,7 @@ def _detail(run: dict, events: list[dict], lv: dict, prices: dict) -> str:
         cleanup = f"Safe to clean: {finished}. Run <code>/factory clean</code>."
     else:
         cleanup = "<span class=none>Keep: " + _esc(
+            "follow-up pending" if followup_pending(run) else
             "PR still in review" if run.get("status") == IN_REVIEW else
             "run not finished" if run.get("status") != "done" else "no PR and not a dry run") + "</span>"
     sections = [
@@ -546,6 +587,9 @@ def _insight_tiles(runs: list[dict], prices: dict) -> str:
     summary = insights.summarize(insights.collect(runs, prices=prices))
     lead = summary["median_lead_time_seconds"]
     cost, cost_why = _cost_tile(summary["usage"])
+    by_version = summary["usage"].get("by_factory_version") or {}
+    if by_version:
+        cost_why += ". Tokens by factory version: " + _top_versions_text(by_version)
     tiles = [
         ("Median lead time", _clock(lead) if lead is not None else "–", "lead", ""),
         ("Plan→ship escalations", f"{summary['escalations']}/{summary['rated']}" if summary["rated"] else "–",

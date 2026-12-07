@@ -81,19 +81,19 @@ class InstalledSkillDriftTests(DriftTestCase):
 class InstalledSkillVersionTests(DriftTestCase):
     def test_reads_the_recorded_version(self):
         write(self.dest, ".factory-source-version", "abc123-dirty\n")
-        self.assertEqual(install.installed_skill_version(self.dest), "abc123-dirty")
+        self.assertEqual(install.installed_factory_version(self.dest), "abc123-dirty")
 
     def test_missing_file_is_none(self):
-        self.assertIsNone(install.installed_skill_version(self.dest))
+        self.assertIsNone(install.installed_factory_version(self.dest))
 
     def test_unreadable_file_is_none(self):
         with mock.patch.object(Path, "read_text", side_effect=PermissionError("locked")):
-            self.assertIsNone(install.installed_skill_version(self.dest))
+            self.assertIsNone(install.installed_factory_version(self.dest))
 
     def test_claude_skills_dir_overrides_the_destination(self):
         write(self.dest, ".factory-source-version", "abc123\n")
         with mock.patch.dict(os.environ, {"CLAUDE_SKILLS_DIR": str(self.dest)}):
-            self.assertEqual(install.installed_skill_version(), "abc123")
+            self.assertEqual(install.installed_factory_version(), "abc123")
 
 
 class ConfigCliDriftTests(DriftTestCase):
